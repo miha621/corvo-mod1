@@ -11,6 +11,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -50,6 +51,17 @@ public class MorphAndInvisibilityRenderer {
         if (mc.level == null) return;
 
         for (Player player : mc.level.players()) {
+            // Клубы чёрного дыма вокруг игрока в момент теневой телепортации
+            if (ClientAbilityState.isBlinkShadow(player.getId())) {
+                for (int i = 0; i < 4; i++) {
+                    double ox = (mc.level.random.nextDouble() - 0.5) * 0.75;
+                    double oy = mc.level.random.nextDouble() * 1.75;
+                    double oz = (mc.level.random.nextDouble() - 0.5) * 0.75;
+                    mc.level.addParticle(ParticleTypes.SQUID_INK, player.getX() + ox, player.getY() + oy, player.getZ() + oz, 0.0, 0.02, 0.0);
+                    mc.level.addParticle(ParticleTypes.LARGE_SMOKE, player.getX() + ox, player.getY() + oy, player.getZ() + oz, 0.0, 0.01, 0.0);
+                }
+            }
+
             String morphId = CorvoData.getMorphId(player);
             if (morphId == null || morphId.isEmpty()) continue;
 
@@ -71,11 +83,20 @@ public class MorphAndInvisibilityRenderer {
         Player player = event.getEntity();
         Minecraft mc = Minecraft.getInstance();
 
+        // 0. В момент телепортации персонаж превращается в чёрную дымчатую тень (после телепорта — снова нормальный)
+        if (ClientAbilityState.isBlinkShadow(player.getId())) {
+            event.setCanceled(true);
+            if (player instanceof AbstractClientPlayer acp) {
+                renderTintedSilhouette(event, acp, 0.03F, 0.04F, 0.07F, 0.62F, 1.06F);
+            }
+            return;
+        }
+
         // 1. Невидимость: для других игроков полностью невидим, для себя от 3-го лица — призрачный силуэт
         if (CorvoData.isInvisible(player)) {
             event.setCanceled(true);
             if (player == mc.player && player instanceof AbstractClientPlayer acp) {
-                renderGhostlySelfSilhouette(event, acp);
+                renderTintedSilhouette(event, acp, 0.55F, 0.88F, 1.0F, 0.34F, 1.0F);
             }
             return;
         }
@@ -114,7 +135,8 @@ public class MorphAndInvisibilityRenderer {
         );
     }
 
-    private static void renderGhostlySelfSilhouette(RenderPlayerEvent.Pre event, AbstractClientPlayer player) {
+    private static void renderTintedSilhouette(RenderPlayerEvent.Pre event, AbstractClientPlayer player,
+                                               float r, float g, float b, float alpha, float scaleMult) {
         float pt = event.getPartialTick();
         PoseStack poseStack = event.getPoseStack();
         PlayerModel<AbstractClientPlayer> model = event.getRenderer().getModel();
@@ -138,7 +160,7 @@ public class MorphAndInvisibilityRenderer {
             poseStack.translate(0.0D, -0.125D, 0.0D);
         }
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - bodyRot));
-        poseStack.scale(-1.0F, -1.0F, 1.0F);
+        poseStack.scale(-scaleMult, -scaleMult, scaleMult);
         poseStack.scale(0.9375F, 0.9375F, 0.9375F);
         poseStack.translate(0.0F, -1.501F, 0.0F);
 
@@ -147,7 +169,7 @@ public class MorphAndInvisibilityRenderer {
 
         RenderType ghostType = RenderType.entityTranslucent(player.getSkinTextureLocation());
         VertexConsumer vc = event.getMultiBufferSource().getBuffer(ghostType);
-        model.renderToBuffer(poseStack, vc, event.getPackedLight(), OverlayTexture.NO_OVERLAY, 0.55F, 0.88F, 1.0F, 0.34F);
+        model.renderToBuffer(poseStack, vc, event.getPackedLight(), OverlayTexture.NO_OVERLAY, r, g, b, alpha);
 
         poseStack.popPose();
     }

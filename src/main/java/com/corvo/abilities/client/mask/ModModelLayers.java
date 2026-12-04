@@ -1,8 +1,10 @@
 package com.corvo.abilities.client.mask;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
+import com.corvo.abilities.client.OutsiderMarkLayer;
 import com.corvo.abilities.client.armor.CorvoArmorModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
@@ -30,5 +32,15 @@ public class ModModelLayers {
         event.registerLayerDefinition(CORVO_CHESTPLATE, CorvoArmorModel::createChestplateLayer);
         event.registerLayerDefinition(CORVO_LEGGINGS, CorvoArmorModel::createLeggingsLayer);
         event.registerLayerDefinition(CORVO_BOOTS, CorvoArmorModel::createBootsLayer);
+    }
+
+    @SubscribeEvent
+    public static void addPlayerLayers(EntityRenderersEvent.AddLayers event) {
+        if (event.getSkin("default") instanceof PlayerRenderer defaultRenderer) {
+            defaultRenderer.addLayer(new OutsiderMarkLayer(defaultRenderer, false));
+        }
+        if (event.getSkin("slim") instanceof PlayerRenderer slimRenderer) {
+            slimRenderer.addLayer(new OutsiderMarkLayer(slimRenderer, true));
+        }
     }
 }

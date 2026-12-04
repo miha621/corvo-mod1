@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ComputeFovModifierEvent;
@@ -67,11 +68,12 @@ public class OutsiderMarkRenderer {
             return;
         }
 
-        if (player.isInvisible() && !ClientAbilityState.isLocalPlayerInvisible()) {
+        boolean inBlinkShadow = ClientAbilityState.isLocalBlinkShadow();
+        if (player.isInvisible() && !ClientAbilityState.isLocalPlayerInvisible() && !inBlinkShadow) {
             return;
         }
 
-        // Пустая правая рука с детализированной светящейся текстурой Метки Чужого
+        // Пустая правая рука с Меткой Чужого строго поверх второго слоя скина (rightSleeve)
         event.setCanceled(true);
         poseStack.pushPose();
 
@@ -97,7 +99,8 @@ public class OutsiderMarkRenderer {
         poseStack.mulPose(Axis.YP.rotationDegrees(-135.0F));
         poseStack.translate(5.6F, 0.0F, 0.0F);
 
-        if (!ClientAbilityState.isLocalPlayerInvisible()) {
+        // В момент теневого рывка рука растворяется в тени, оставляя горящую Метку
+        if (!ClientAbilityState.isLocalPlayerInvisible() && !inBlinkShadow) {
             PlayerRenderer playerRenderer = (PlayerRenderer) mc.getEntityRenderDispatcher().getRenderer(player);
             MultiBufferSource bufferSource = event.getMultiBufferSource();
             playerRenderer.renderRightHand(poseStack, bufferSource, event.getPackedLight(), player);
@@ -106,7 +109,7 @@ public class OutsiderMarkRenderer {
             }
         }
 
-        renderTexturedMarkOnRightHand(poseStack, player.tickCount + pt, aim, blinkProgress, revealProgress);
+        renderTexturedMarkOnSecondSkinLayer(player, poseStack, player.tickCount + pt, aim, blinkProgress, revealProgress);
 
         poseStack.popPose();
     }
@@ -132,8 +135,8 @@ public class OutsiderMarkRenderer {
         }
     }
 
-    private static void renderTexturedMarkOnRightHand(PoseStack poseStack, float time,
-                                                      float aim, float blink, float reveal) {
+    private static void renderTexturedMarkOnSecondSkinLayer(AbstractClientPlayer player, PoseStack poseStack,
+                                                            float time, float aim, float blink, float reveal) {
         float energy = Math.max(aim * 0.90F, blink);
         boolean invisible = ClientAbilityState.isLocalPlayerInvisible();
         float pulse = 0.78F + 0.16F * Mth.sin(time * 0.14F) + 0.22F * Math.max(energy, reveal);
@@ -142,7 +145,7 @@ public class OutsiderMarkRenderer {
         float r = invisible ? 0.42F : Mth.lerp(energy, 1.00F, 0.30F);
         float g = invisible ? 0.82F : Mth.lerp(energy, 0.86F, 0.95F);
         float b = invisible ? 1.00F : Mth.lerp(energy, 0.52F, 1.00F);
-        float alpha = (invisible ? 0.72F : Mth.clamp(0.85F + 0.15F * Math.max(energy, reveal), 0.0F, 1.0F)) * pulse;
+        float alpha = (invisible ? 0.72F : Mth.clamp(0.88F + 0.12F * Math.max(energy, reveal), 0.0F, 1.0F)) * pulse;
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -156,10 +159,19 @@ public class OutsiderMarkRenderer {
         BufferBuilder buf = tesselator.getBuilder();
         Matrix4f m = poseStack.last().pose();
 
-        float x = -0.506F;
+        // Точное позиционирование поверх второго слоя скина (rightSleeve) для моделей Steve и Alex (slim)
+        boolean isSlim = "slim".equals(player.getModelName());
+        boolean hasOuterSleeve = player.isModelPartShown(PlayerModelPart.RIGHT_SLEEVE);
+        float x;
+        if (isSlim) {
+            x = hasOuterSleeve ? -0.4565F : -0.4405F;
+        } else {
+            x = hasOuterSleeve ? -0.5190F : -0.5030F;
+        }
+
         float cy = 0.57F;
         float cz = 0.0F;
-        float s = 0.115F;
+        float s = 0.116F;
 
         buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
         buf.vertex(m, x, cy - s, cz - s).uv(0.0F, 0.0F).color(r, g, b, alpha).endVertex();
@@ -173,7 +185,6 @@ public class OutsiderMarkRenderer {
         RenderSystem.disableBlend();
     }
 
-    // Отображение светящейся Метки на кисти, даже если в правой руке зажат предмет
     private static void renderFloatingMarkNearHeldItem(PoseStack poseStack, float time,
                                                        float aim, float blink, float reveal) {
         float energy = Math.max(aim * 0.95F, blink);
@@ -235,7 +246,7 @@ public class OutsiderMarkRenderer {
         }
         if (ClientAbilityState.blinkAnimTicks > 0) {
             float t = (float) ClientAbilityState.blinkAnimTicks / ClientAbilityState.MAX_BLINK_ANIM_TICKS;
-            float fovBoost = Mth.sin(t * (float) Math.PI) * 0.26F;
+            float fovBoost = Mth.sin(t * (float) Math.PI) * 0.28F;
             event.setNewFovModifier(event.getNewFovModifier() + fovBoost);
         } else if (ClientAbilityState.aimProgress > 0.0F) {
             event.setNewFovModifier(event.getNewFovModifier() - ClientAbilityState.aimProgress * 0.04F);
@@ -278,7 +289,7 @@ public class OutsiderMarkRenderer {
             renderMaskLensHud(mc, graphics, width, height, event.getPartialTick());
         }
 
-        // 4. Аккуратный индикатор перезарядки Переноса (Blink) под прицелом
+        // 4. Индикатор перезарядки Переноса (Blink) под прицелом
         if (ClientAbilityState.hasOutsiderMark && ClientAbilityState.blinkCooldownTicks > 0) {
             int cx = width / 2;
             int barW = 54;
@@ -297,11 +308,20 @@ public class OutsiderMarkRenderer {
             graphics.drawCenteredString(mc.font, cdText, cx, by + 7, 0xFFFFFF);
         }
 
-        // 5. Вспышка экрана при Переносе или получении Метки
-        if (ClientAbilityState.blinkAnimTicks > 0) {
+        // 5. Тёмно-теневая пелена в момент телепортации (Blink) или вспышка получения Метки
+        if (ClientAbilityState.isLocalBlinkShadow()) {
+            int edgeX = width / 10;
+            int edgeY = height / 10;
+            int veil = 0xA805070C;
+            graphics.fill(0, 0, width, height, 0x5804060A);
+            graphics.fill(0, 0, width, edgeY, veil);
+            graphics.fill(0, height - edgeY, width, height, veil);
+            graphics.fill(0, edgeY, edgeX, height - edgeY, veil);
+            graphics.fill(width - edgeX, edgeY, width, height - edgeY, veil);
+        } else if (ClientAbilityState.blinkAnimTicks > 0) {
             float t = (float) ClientAbilityState.blinkAnimTicks / ClientAbilityState.MAX_BLINK_ANIM_TICKS;
-            int alpha = (int) (Mth.sin(t * (float) Math.PI) * 95.0F);
-            int color = (alpha << 24) | 0x0A4B6E;
+            int alpha = (int) (Mth.sin(t * (float) Math.PI) * 80.0F);
+            int color = (alpha << 24) | 0x06101A;
             graphics.fill(0, 0, width, height, color);
         } else if (ClientAbilityState.markRevealTicks > 30) {
             float t = (ClientAbilityState.markRevealTicks - 30) / 20.0F;
@@ -316,7 +336,6 @@ public class OutsiderMarkRenderer {
         int left = (width - lensSize) / 2;
         int top = (height - lensSize) / 2;
 
-        // Тёмные боковые поля за пределами квадрата линзы
         int dark = 0xF507090D;
         if (left > 0) {
             graphics.fill(0, 0, left, height, dark);
@@ -327,13 +346,11 @@ public class OutsiderMarkRenderer {
             graphics.fill(left, top + lensSize, left + lensSize, height, dark);
         }
 
-        // Круглая латунно-оптическая апертура
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         graphics.blit(OverlayTextures.MASK_LENS_APERTURE, left, top, lensSize, lensSize, 0.0F, 0.0F, 256, 256, 256, 256);
         RenderSystem.disableBlend();
 
-        // Оптическое перекрестие и деления дальномера
         int cx = width / 2;
         int cy = height / 2;
         int brass = 0xC8D2A44A;
@@ -342,13 +359,11 @@ public class OutsiderMarkRenderer {
         graphics.fill(cx, cy - 26, cx + 1, cy - 7, brass);
         graphics.fill(cx, cy + 8, cx + 1, cy + 27, brass);
 
-        // Мелкие насечки на шкале
         for (int off = 14; off <= 22; off += 8) {
             graphics.fill(cx - off, cy - 2, cx - off + 1, cy + 3, brass);
             graphics.fill(cx + off, cy - 2, cx + off + 1, cy + 3, brass);
         }
 
-        // Показания кратности зума и расстояния до цели
         int step = Mth.clamp(ClientAbilityState.maskZoomStep, 0, ClientAbilityState.MASK_ZOOM_LABELS.length - 1);
         String zoomLabel = "§6ОКУЛЯР " + ClientAbilityState.MASK_ZOOM_LABELS[step] + " §7(Колёсико)";
 

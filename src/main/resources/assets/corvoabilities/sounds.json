@@ -3,7 +3,7 @@
     "subtitle": "subtitle.corvoabilities.blink",
     "sounds": [
       {
-        "name": "minecraft:entity.enderman.teleport",
+        "name": "minecraft:entity.player.attack.sweep",
         "type": "event"
       }
     ]
@@ -12,7 +12,7 @@
     "subtitle": "subtitle.corvoabilities.blink_charge",
     "sounds": [
       {
-        "name": "minecraft:block.respawn_anchor.charge",
+        "name": "minecraft:particle.soul_escape",
         "type": "event"
       }
     ]

@@ -22,7 +22,8 @@ public class DoubleJumpC2SPacket {
         ServerPlayer player = supplier.get().getSender();
         if (player == null || !CorvoData.hasMark(player)) return;
 
-        player.fallDistance = 0.0F;
+        // Полный иммунитет к урону от падения после двойного прыжка до приземления
+        CorvoData.grantDoubleJumpFallImmunity(player);
 
         ServerLevel level = player.serverLevel();
         level.sendParticles(

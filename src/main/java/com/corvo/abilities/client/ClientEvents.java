@@ -24,31 +24,123 @@ import net.minecraftforge.fml.common.Mod;
 public class ClientEvents {
     private static boolean canDoubleJump = false;
     private static boolean wasJumpKeyDown = false;
+    private static int airTicks = 0;
+
     private static boolean wasBlinkKeyDown = false;
     private static boolean wasMaskZooming = false;
 
+    // Плавное замедление чувствительности мыши в зуме маски с гарантированным восстановлением
+    private static Double savedMouseSensitivity = null;
+    private static int lastAppliedZoomStep = -1;
+    private static boolean shutdownHookRegistered = false;
+
+    private static void restoreMouseSensitivity(Minecraft mc) {
+        if (savedMouseSensitivity != null && mc != null && mc.options != null) {
+            mc.options.sensitivity().set(savedMouseSensitivity);
+            savedMouseSensitivity = null;
+            lastAppliedZoomStep = -1;
+        }
+    }
+
+    private static void applyZoomSensitivity(Minecraft mc, int step) {
+        if (mc == null || mc.options == null) return;
+        if (savedMouseSensitivity == null) {
+            savedMouseSensitivity = mc.options.sensitivity().get();
+            if (!shutdownHookRegistered) {
+                shutdownHookRegistered = true;
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> restoreMouseSensitivity(Minecraft.getInstance())));
+            }
+        }
+        int safeStep = Mth.clamp(step, 0, ClientAbilityState.MASK_ZOOM_SENSITIVITY_MULT.length - 1);
+        double scaled = Mth.clamp(savedMouseSensitivity * ClientAbilityState.MASK_ZOOM_SENSITIVITY_MULT[safeStep], 0.02D, 1.0D);
+        mc.options.sensitivity().set(scaled);
+        lastAppliedZoomStep = safeStep;
+    }
+
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
-
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (player == null) return;
+
+        // Фаза START (до обработки обычного прыжка игрой): гарантирует, что 1-й Пробел — обычный прыжок,
+        // а 2-е нажатие Пробела в воздухе активирует Двойной прыжок
+        if (event.phase == TickEvent.Phase.START) {
+            if (player == null) {
+                canDoubleJump = false;
+                wasJumpKeyDown = false;
+                airTicks = 0;
+                return;
+            }
+
+            boolean isJumpKeyDown = mc.options.keyJump.isDown();
+            if (!ClientAbilityState.hasOutsiderMark) {
+                wasJumpKeyDown = isJumpKeyDown;
+                airTicks = 0;
+                return;
+            }
+
+            if (player.onGround() || player.isInWater() || player.onClimbable()) {
+                canDoubleJump = true;
+                airTicks = 0;
+            } else {
+                airTicks++;
+            }
+
+            // Активация строго на повторное нажатие Пробела уже в воздухе (после отрыва от земли)
+            if (isJumpKeyDown && !wasJumpKeyDown && mc.screen == null) {
+                if (canDoubleJump
+                        && !player.onGround()
+                        && airTicks >= 1
+                        && !player.getAbilities().flying
+                        && !player.getAbilities().mayfly
+                        && !player.isInWater()
+                        && !player.isFallFlying()
+                        && !player.onClimbable()
+                        && !player.isPassenger()) {
+
+                    canDoubleJump = false;
+                    Vec3 motion = player.getDeltaMovement();
+                    player.setDeltaMovement(motion.x * 1.15, 0.58, motion.z * 1.15);
+                    player.fallDistance = 0.0F;
+                    player.hasImpulse = true;
+
+                    ModMessages.sendToServer(new DoubleJumpC2SPacket());
+                }
+            }
+            wasJumpKeyDown = isJumpKeyDown;
+            return;
+        }
+
+        // Фаза END: остальные способности и анимации
+        if (event.phase != TickEvent.Phase.END) return;
+
+        if (player == null) {
+            restoreMouseSensitivity(mc);
+            return;
+        }
 
         ClientAbilityState.tick(player);
 
-        // 0. Механический звук выдвижения и складывания окуляра маски Корво (Z)
+        // 0. Окуляр маски Корво (Z): звуки механики + комфортное замедление чувствительности мыши
         boolean maskZoomingNow = OutsiderMarkRenderer.isUsingMaskZoom();
-        if (maskZoomingNow && !wasMaskZooming) {
-            player.playSound(ModSounds.MASK_LENS_OPEN.get(), 0.35F, 1.85F);
-            player.playSound(SoundEvents.SPYGLASS_USE, 0.85F, 1.0F);
-        } else if (!maskZoomingNow && wasMaskZooming) {
-            player.playSound(ModSounds.MASK_LENS_CLOSE.get(), 0.35F, 1.75F);
-            player.playSound(SoundEvents.SPYGLASS_STOP_USING, 0.85F, 1.0F);
+        if (maskZoomingNow) {
+            if (!wasMaskZooming) {
+                player.playSound(ModSounds.MASK_LENS_OPEN.get(), 0.35F, 1.85F);
+                player.playSound(SoundEvents.SPYGLASS_USE, 0.85F, 1.0F);
+                applyZoomSensitivity(mc, ClientAbilityState.maskZoomStep);
+            } else if (lastAppliedZoomStep != ClientAbilityState.maskZoomStep) {
+                applyZoomSensitivity(mc, ClientAbilityState.maskZoomStep);
+            }
+        } else {
+            if (wasMaskZooming) {
+                player.playSound(ModSounds.MASK_LENS_CLOSE.get(), 0.35F, 1.75F);
+                player.playSound(SoundEvents.SPYGLASS_STOP_USING, 0.85F, 1.0F);
+            }
+            restoreMouseSensitivity(mc);
         }
         wasMaskZooming = maskZoomingNow;
 
-        // 1. Перенос (удержание R — прицел + звук зарядки, отпускание — плавный рывок)
+        // 1. Перенос (удержание R — тихий шёпот Бездны и прицел до 50 блоков, отпускание — теневой рывок)
         boolean blinkKeyDown = ModKeyBindings.BLINK_KEY.isDown();
         if (mc.screen == null) {
             if (blinkKeyDown && !wasBlinkKeyDown) {
@@ -59,7 +151,7 @@ public class ClientEvents {
                     player.displayClientMessage(Component.literal(String.format("§7Перенос перезаряжается: %.1f сек.", sec)), true);
                 } else {
                     ClientAbilityState.isAimingBlink = true;
-                    player.playSound(ModSounds.BLINK_CHARGE.get(), 0.45F, 1.45F);
+                    player.playSound(ModSounds.BLINK_CHARGE.get(), 0.65F, 0.90F);
                 }
             } else if (!blinkKeyDown && wasBlinkKeyDown && ClientAbilityState.isAimingBlink) {
                 ClientAbilityState.isAimingBlink = false;
@@ -105,40 +197,9 @@ public class ClientEvents {
                 mc.setScreen(new MorphSelectionScreen());
             }
         }
-
-        // 5. Двойной прыжок (Проворство)
-        if (!ClientAbilityState.hasOutsiderMark) {
-            wasJumpKeyDown = mc.options.keyJump.isDown();
-            return;
-        }
-
-        if (player.onGround() || player.isInWater() || player.onClimbable()) {
-            canDoubleJump = true;
-        }
-
-        boolean isJumpKeyDown = mc.options.keyJump.isDown();
-        if (isJumpKeyDown && !wasJumpKeyDown && mc.screen == null) {
-            if (canDoubleJump
-                    && !player.onGround()
-                    && !player.getAbilities().flying
-                    && !player.getAbilities().mayfly
-                    && !player.isInWater()
-                    && !player.isFallFlying()
-                    && !player.onClimbable()
-                    && !player.isPassenger()) {
-
-                canDoubleJump = false;
-                Vec3 motion = player.getDeltaMovement();
-                player.setDeltaMovement(motion.x * 1.15, 0.58, motion.z * 1.15);
-                player.hasImpulse = true;
-
-                ModMessages.sendToServer(new DoubleJumpC2SPacket());
-            }
-        }
-        wasJumpKeyDown = isJumpKeyDown;
     }
 
-    // Колёсико мыши переключает 3 ступени зума линзы маски Корво
+    // Колёсико мыши переключает 3 ступени зума (и сразу подстраивает чувствительность)
     @SubscribeEvent
     public static void onMouseScroll(InputEvent.MouseScrollingEvent event) {
         if (!OutsiderMarkRenderer.isUsingMaskZoom()) return;
@@ -152,6 +213,7 @@ public class ClientEvents {
         if (newStep != oldStep) {
             ClientAbilityState.maskZoomStep = newStep;
             Minecraft mc = Minecraft.getInstance();
+            applyZoomSensitivity(mc, newStep);
             if (mc.player != null) {
                 mc.player.playSound(ModSounds.MASK_LENS_CLICK.get(), 0.45F, 1.35F + newStep * 0.2F);
             }
@@ -160,7 +222,10 @@ public class ClientEvents {
 
     @SubscribeEvent
     public static void onPlayerLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        restoreMouseSensitivity(Minecraft.getInstance());
         ClientAbilityState.reset();
+        canDoubleJump = false;
+        airTicks = 0;
         wasBlinkKeyDown = false;
         wasJumpKeyDown = false;
         wasMaskZooming = false;

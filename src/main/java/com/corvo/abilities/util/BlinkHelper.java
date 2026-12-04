@@ -12,7 +12,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 public class BlinkHelper {
-    public static final double MAX_DISTANCE = 20.0;
+    public static final double MAX_DISTANCE = 50.0;
 
     public record BlinkTarget(Vec3 position, boolean isLedgeVault, boolean isSafe) {}
 

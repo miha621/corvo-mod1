@@ -3,12 +3,15 @@ package com.corvo.abilities.data;
 import com.corvo.abilities.CorvoAbilitiesMod;
 import com.corvo.abilities.item.ModItems;
 import com.corvo.abilities.network.ModMessages;
+import com.corvo.abilities.network.SyncBlinkShadowS2CPacket;
 import com.corvo.abilities.network.SyncInvisibilityS2CPacket;
 import com.corvo.abilities.network.SyncMarkS2CPacket;
 import com.corvo.abilities.network.SyncMorphS2CPacket;
 import com.corvo.abilities.util.MorphHelper;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -42,8 +45,13 @@ public class CorvoData {
     public static final String INVIS_KEY = "corvo_invisibility_active";
     public static final String MORPH_KEY = "corvo_morph_entity";
     private static final String MORPH_FLIGHT_KEY = "corvo_morph_granted_flight";
+
     private static final String BLINK_FALL_IMMUNE_KEY = "corvo_blink_fall_immune";
     private static final String BLINK_FALL_GRACE_KEY = "corvo_blink_fall_grace";
+
+    private static final String DJUMP_FALL_IMMUNE_KEY = "corvo_djump_fall_immune";
+    private static final String DJUMP_FALL_AGE_KEY = "corvo_djump_fall_age";
+    private static final String DJUMP_FALL_GRACE_KEY = "corvo_djump_fall_grace";
 
     public static class ServerBlinkDash {
         public final Vec3 startPos;
@@ -64,14 +72,28 @@ public class CorvoData {
         ACTIVE_DASHES.put(player.getUUID(), new ServerBlinkDash(startPos, targetPos, ticks));
         player.noPhysics = true;
         player.fallDistance = 0.0F;
-        // Полный иммунитет к урону от падения после телепорта до безопасного приземления
         player.getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, true);
         player.getPersistentData().putInt(BLINK_FALL_GRACE_KEY, 0);
+    }
+
+    public static void grantDoubleJumpFallImmunity(ServerPlayer player) {
+        player.fallDistance = 0.0F;
+        player.getPersistentData().putBoolean(DJUMP_FALL_IMMUNE_KEY, true);
+        player.getPersistentData().putInt(DJUMP_FALL_AGE_KEY, 0);
+        player.getPersistentData().putInt(DJUMP_FALL_GRACE_KEY, 0);
     }
 
     public static boolean isBlinkFallImmune(Player player) {
         return ACTIVE_DASHES.containsKey(player.getUUID())
                 || player.getPersistentData().getBoolean(BLINK_FALL_IMMUNE_KEY);
+    }
+
+    public static boolean isDoubleJumpFallImmune(Player player) {
+        return player.getPersistentData().getBoolean(DJUMP_FALL_IMMUNE_KEY);
+    }
+
+    public static boolean isFallImmune(Player player) {
+        return isBlinkFallImmune(player) || isDoubleJumpFallImmune(player);
     }
 
     public static boolean isWearingFullCorvoSet(Player player) {
@@ -95,7 +117,7 @@ public class CorvoData {
 
     public static void grantMark(ServerPlayer player, boolean playRevealAnim) {
         player.getPersistentData().putBoolean(MARK_KEY, true);
-        ModMessages.sendToPlayer(new SyncMarkS2CPacket(true, playRevealAnim), player);
+        ModMessages.sendToTrackingAndSelf(new SyncMarkS2CPacket(player.getId(), true, playRevealAnim), player);
     }
 
     public static void setInvisible(ServerPlayer player, boolean invisible) {
@@ -134,7 +156,7 @@ public class CorvoData {
     }
 
     public static void syncAllForSelf(ServerPlayer player) {
-        ModMessages.sendToPlayer(new SyncMarkS2CPacket(hasMark(player), false), player);
+        ModMessages.sendToTrackingAndSelf(new SyncMarkS2CPacket(player.getId(), hasMark(player), false), player);
         ModMessages.sendToTrackingAndSelf(new SyncInvisibilityS2CPacket(player.getId(), isInvisible(player)), player);
         ModMessages.sendToTrackingAndSelf(new SyncMorphS2CPacket(player.getId(), getMorphId(player)), player);
     }
@@ -144,12 +166,13 @@ public class CorvoData {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
 
-        // 1. Плавный серверный рывок Переноса (Blink)
+        // 1. Плавный серверный теневой рывок Переноса (Blink)
         ServerBlinkDash dash = ACTIVE_DASHES.get(player.getUUID());
         if (dash != null) {
             dash.currentTick++;
             player.fallDistance = 0.0F;
             player.setDeltaMovement(Vec3.ZERO);
+            ServerLevel level = player.serverLevel();
 
             if (dash.currentTick <= dash.totalTicks) {
                 float linearT = (float) dash.currentTick / (float) dash.totalTicks;
@@ -157,6 +180,9 @@ public class CorvoData {
                 Vec3 nextPos = dash.startPos.lerp(dash.targetPos, easedT);
                 player.setPos(nextPos.x, nextPos.y, nextPos.z);
                 player.noPhysics = true;
+
+                level.sendParticles(ParticleTypes.SQUID_INK, nextPos.x, nextPos.y + 0.95, nextPos.z, 8, 0.25, 0.45, 0.25, 0.02);
+                level.sendParticles(ParticleTypes.LARGE_SMOKE, nextPos.x, nextPos.y + 0.95, nextPos.z, 5, 0.22, 0.40, 0.22, 0.01);
             } else {
                 ACTIVE_DASHES.remove(player.getUUID());
                 player.noPhysics = player.isSpectator();
@@ -164,10 +190,11 @@ public class CorvoData {
                 if (player.position().distanceToSqr(dash.targetPos) > 0.25D) {
                     player.teleportTo(dash.targetPos.x, dash.targetPos.y, dash.targetPos.z);
                 }
+                ModMessages.sendToTrackingAndSelf(new SyncBlinkShadowS2CPacket(player.getId(), 0), player);
             }
         }
 
-        // 2. Полная защита от урона падением после Переноса до полного приземления
+        // 2. Полная защита от урона падением после Переноса до безопасного приземления
         if (player.getPersistentData().getBoolean(BLINK_FALL_IMMUNE_KEY)) {
             player.fallDistance = 0.0F;
             if (!ACTIVE_DASHES.containsKey(player.getUUID())) {
@@ -185,12 +212,32 @@ public class CorvoData {
             }
         }
 
-        // 3. Пассивный бонус полного комплекта брони Корво Аттано (скорость Лорда-защитника)
+        // 3. Полная защита от урона падением после Двойного прыжка до приземления
+        if (player.getPersistentData().getBoolean(DJUMP_FALL_IMMUNE_KEY)) {
+            player.fallDistance = 0.0F;
+            int age = player.getPersistentData().getInt(DJUMP_FALL_AGE_KEY) + 1;
+            player.getPersistentData().putInt(DJUMP_FALL_AGE_KEY, age);
+
+            if (age >= 4 && (player.onGround() || player.isInWater() || player.onClimbable())) {
+                int grace = player.getPersistentData().getInt(DJUMP_FALL_GRACE_KEY) + 1;
+                if (grace >= 5) {
+                    player.getPersistentData().putBoolean(DJUMP_FALL_IMMUNE_KEY, false);
+                    player.getPersistentData().putInt(DJUMP_FALL_AGE_KEY, 0);
+                    player.getPersistentData().putInt(DJUMP_FALL_GRACE_KEY, 0);
+                } else {
+                    player.getPersistentData().putInt(DJUMP_FALL_GRACE_KEY, grace);
+                }
+            } else {
+                player.getPersistentData().putInt(DJUMP_FALL_GRACE_KEY, 0);
+            }
+        }
+
+        // 4. Пассивный бонус полного комплекта брони Корво Аттано
         if (isWearingFullCorvoSet(player) && player.tickCount % 20 == 0) {
             player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 50, 0, false, false, false));
         }
 
-        // 4. Способности животных в облике превращения
+        // 5. Способности животных в облике превращения
         String morphId = getMorphId(player);
         if (morphId != null && !morphId.isEmpty()) {
             if (MorphHelper.canFly(morphId)) {
@@ -229,10 +276,9 @@ public class CorvoData {
         }
     }
 
-    // Полная отмена урона от падения при использовании Переноса (Blink)
     @SubscribeEvent
     public static void onLivingFall(LivingFallEvent event) {
-        if (event.getEntity() instanceof Player player && isBlinkFallImmune(player)) {
+        if (event.getEntity() instanceof Player player && isFallImmune(player)) {
             event.setDistance(0.0F);
             event.setDamageMultiplier(0.0F);
             event.setCanceled(true);
@@ -243,7 +289,7 @@ public class CorvoData {
     public static void onLivingHurt(LivingHurtEvent event) {
         if (event.getEntity() instanceof Player player
                 && event.getSource().is(DamageTypes.FALL)
-                && isBlinkFallImmune(player)) {
+                && isFallImmune(player)) {
             event.setCanceled(true);
         }
     }
@@ -257,6 +303,9 @@ public class CorvoData {
         event.getEntity().getPersistentData().putBoolean(MORPH_FLIGHT_KEY, false);
         event.getEntity().getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, false);
         event.getEntity().getPersistentData().putInt(BLINK_FALL_GRACE_KEY, 0);
+        event.getEntity().getPersistentData().putBoolean(DJUMP_FALL_IMMUNE_KEY, false);
+        event.getEntity().getPersistentData().putInt(DJUMP_FALL_AGE_KEY, 0);
+        event.getEntity().getPersistentData().putInt(DJUMP_FALL_GRACE_KEY, 0);
         ACTIVE_DASHES.remove(event.getEntity().getUUID());
     }
 
@@ -287,6 +336,7 @@ public class CorvoData {
         if (event.getEntity() instanceof ServerPlayer sp) {
             ACTIVE_DASHES.remove(sp.getUUID());
             sp.getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, false);
+            sp.getPersistentData().putBoolean(DJUMP_FALL_IMMUNE_KEY, false);
             updateMorphFlight(sp, getMorphId(sp));
             syncAllForSelf(sp);
             sp.refreshDimensions();
@@ -296,6 +346,7 @@ public class CorvoData {
     @SubscribeEvent
     public static void onStartTracking(PlayerEvent.StartTracking event) {
         if (event.getTarget() instanceof ServerPlayer tracked && event.getEntity() instanceof ServerPlayer viewer) {
+            ModMessages.sendToPlayer(new SyncMarkS2CPacket(tracked.getId(), hasMark(tracked), false), viewer);
             ModMessages.sendToPlayer(new SyncInvisibilityS2CPacket(tracked.getId(), isInvisible(tracked)), viewer);
             ModMessages.sendToPlayer(new SyncMorphS2CPacket(tracked.getId(), getMorphId(tracked)), viewer);
         }

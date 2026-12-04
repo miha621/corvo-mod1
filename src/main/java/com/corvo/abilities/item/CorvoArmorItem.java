@@ -1,7 +1,6 @@
 package com.corvo.abilities.item;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
-import com.corvo.abilities.client.armor.CorvoArmorItemRenderer;
 import com.corvo.abilities.client.armor.CorvoArmorModel;
 import com.corvo.abilities.client.armor.CorvoArmorTexture;
 import com.corvo.abilities.client.mask.ModModelLayers;
@@ -9,7 +8,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
-import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -49,19 +47,18 @@ public class CorvoArmorItem extends ArmorItem {
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
         switch (this.getType()) {
-            case CHESTPLATE -> tooltip.add(Component.literal("Тяжёлое дануоллское пальто с перевязью и флаконами Пьеро").withStyle(ChatFormatting.GRAY));
-            case LEGGINGS -> tooltip.add(Component.literal("Укреплённые штаны с полами плаща и кобурой ассасина").withStyle(ChatFormatting.GRAY));
-            case BOOTS -> tooltip.add(Component.literal("Бесшумные тактические сапоги со стальными щитками").withStyle(ChatFormatting.GRAY));
+            case CHESTPLATE -> tooltip.add(Component.literal("Мрачное обсидиановое пальто с кровавой подкладкой и перевязью").withStyle(ChatFormatting.DARK_GRAY));
+            case LEGGINGS -> tooltip.add(Component.literal("Тёмные полы плаща, кобуры и почерневшие стальные наколенники").withStyle(ChatFormatting.DARK_GRAY));
+            case BOOTS -> tooltip.add(Component.literal("Тяжёлые бесшумные сапоги ассасина с воронёными щитками").withStyle(ChatFormatting.DARK_GRAY));
             default -> {}
         }
-        tooltip.add(Component.literal("Полный сет Лорда-защитника: скорость, стойкость, неразрушимость").withStyle(ChatFormatting.DARK_AQUA));
+        tooltip.add(Component.literal("Полный сет Лорда-защитника: скорость, стойкость, неразрушимость").withStyle(ChatFormatting.DARK_RED));
     }
 
     @Override
     public void initializeClient(Consumer<IClientItemExtensions> consumer) {
         consumer.accept(new IClientItemExtensions() {
             private CorvoArmorModel armorModel;
-            private CorvoArmorItemRenderer itemRenderer;
 
             private ModelLayerLocation getLayerForType() {
                 return switch (CorvoArmorItem.this.getType()) {
@@ -83,14 +80,6 @@ public class CorvoArmorItem extends ArmorItem {
                     );
                 }
                 return this.armorModel;
-            }
-
-            @Override
-            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
-                if (this.itemRenderer == null) {
-                    this.itemRenderer = new CorvoArmorItemRenderer(CorvoArmorItem.this.getType());
-                }
-                return this.itemRenderer;
             }
         });
     }

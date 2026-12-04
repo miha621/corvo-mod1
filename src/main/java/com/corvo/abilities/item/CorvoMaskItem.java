@@ -1,14 +1,12 @@
 package com.corvo.abilities.item;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
-import com.corvo.abilities.client.mask.CorvoMaskItemRenderer;
 import com.corvo.abilities.client.mask.CorvoMaskModel;
 import com.corvo.abilities.client.mask.CorvoMaskTexture;
 import com.corvo.abilities.client.mask.ModModelLayers;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -47,16 +45,15 @@ public class CorvoMaskItem extends ArmorItem {
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("Выкована Пьеро Джоплином").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Удерживайте [Z] + колёсико мыши для 3-ступенчатого зума").withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.literal("Полный сет Лорда-защитника: скорость, стойкость, неразрушимость").withStyle(ChatFormatting.DARK_AQUA));
+        tooltip.add(Component.literal("Выкована из почерневшей стали Пьеро Джоплином").withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.add(Component.literal("Удерживайте [Z] + колёсико мыши для плавного 3-ступенчатого зума").withStyle(ChatFormatting.GOLD));
+        tooltip.add(Component.literal("Полный сет Лорда-защитника: скорость, стойкость, неразрушимость").withStyle(ChatFormatting.DARK_RED));
     }
 
     @Override
     public void initializeClient(Consumer<IClientItemExtensions> consumer) {
         consumer.accept(new IClientItemExtensions() {
             private CorvoMaskModel armorModel;
-            private CorvoMaskItemRenderer itemRenderer;
 
             @Override
             public @NotNull HumanoidModel<?> getHumanoidArmorModel(
@@ -69,14 +66,6 @@ public class CorvoMaskItem extends ArmorItem {
                     );
                 }
                 return this.armorModel;
-            }
-
-            @Override
-            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
-                if (this.itemRenderer == null) {
-                    this.itemRenderer = new CorvoMaskItemRenderer();
-                }
-                return this.itemRenderer;
             }
         });
     }
