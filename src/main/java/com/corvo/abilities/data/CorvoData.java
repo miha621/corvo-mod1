@@ -181,8 +181,7 @@ public class CorvoData {
                 player.setPos(nextPos.x, nextPos.y, nextPos.z);
                 player.noPhysics = true;
 
-                level.sendParticles(ParticleTypes.SQUID_INK, nextPos.x, nextPos.y + 0.95, nextPos.z, 8, 0.25, 0.45, 0.25, 0.02);
-                level.sendParticles(ParticleTypes.LARGE_SMOKE, nextPos.x, nextPos.y + 0.95, nextPos.z, 5, 0.22, 0.40, 0.22, 0.01);
+                level.sendParticles(ParticleTypes.SMOKE, nextPos.x, nextPos.y + 0.85, nextPos.z, 2, 0.14, 0.26, 0.14, 0.008);
             } else {
                 ACTIVE_DASHES.remove(player.getUUID());
                 player.noPhysics = player.isSpectator();

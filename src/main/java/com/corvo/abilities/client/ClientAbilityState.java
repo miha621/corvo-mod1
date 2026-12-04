@@ -28,7 +28,7 @@ public class ClientAbilityState {
     public static float aimProgress = 0.0F;
 
     public static int blinkCooldownTicks = 0;
-    public static int blinkMaxCooldownTicks = 60;
+    public static int blinkMaxCooldownTicks = 30;
 
     public static Vec3 blinkDashStart = null;
     public static Vec3 blinkDashTarget = null;

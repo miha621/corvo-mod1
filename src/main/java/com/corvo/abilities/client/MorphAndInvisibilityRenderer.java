@@ -51,15 +51,12 @@ public class MorphAndInvisibilityRenderer {
         if (mc.level == null) return;
 
         for (Player player : mc.level.players()) {
-            // Клубы чёрного дыма вокруг игрока в момент теневой телепортации
+            // Лёгкая скрытная теневая дымка вокруг игрока в момент телепортации
             if (ClientAbilityState.isBlinkShadow(player.getId())) {
-                for (int i = 0; i < 4; i++) {
-                    double ox = (mc.level.random.nextDouble() - 0.5) * 0.75;
-                    double oy = mc.level.random.nextDouble() * 1.75;
-                    double oz = (mc.level.random.nextDouble() - 0.5) * 0.75;
-                    mc.level.addParticle(ParticleTypes.SQUID_INK, player.getX() + ox, player.getY() + oy, player.getZ() + oz, 0.0, 0.02, 0.0);
-                    mc.level.addParticle(ParticleTypes.LARGE_SMOKE, player.getX() + ox, player.getY() + oy, player.getZ() + oz, 0.0, 0.01, 0.0);
-                }
+                double ox = (mc.level.random.nextDouble() - 0.5) * 0.45;
+                double oy = 0.25 + mc.level.random.nextDouble() * 1.15;
+                double oz = (mc.level.random.nextDouble() - 0.5) * 0.45;
+                mc.level.addParticle(ParticleTypes.SMOKE, player.getX() + ox, player.getY() + oy, player.getZ() + oz, 0.0, 0.008, 0.0);
             }
 
             String morphId = CorvoData.getMorphId(player);
