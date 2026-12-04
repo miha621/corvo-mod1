@@ -1,0 +1,37 @@
+name: Build Corvo Abilities Mod (Forge 1.20.1)
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up Gradle 8.1.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.1.1'
+
+      - name: Build Forge Mod JAR
+        run: gradle build --no-daemon
+
+      - name: Upload Ready JAR Mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: corvoabilities-1.0.0-forge-1.20.1
+          path: build/libs/corvoabilities-*.jar
+          if-no-files-found: error
