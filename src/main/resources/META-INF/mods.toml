@@ -1,0 +1,32 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="corvoabilities"
+version="1.0.0"
+displayName="Corvo Attano Abilities"
+description='''
+Мод по Dishonored для Minecraft Forge 1.20.1:
+- Метка Чужого на правой руке (команда /GR74_ghost)
+- Перенос (Blink) с прицелом, анимацией и эффектами (R)
+- Двойной прыжок (Пробел в воздухе)
+- Тёмное зрение: видеть игроков сквозь стены (V)
+- Полная невидимость (C)
+- Превращение в любых мирных животных с 3D-меню (M)
+- Детализированная 3D-маска Корво Аттано с оптическим зумом (команда /GR73-ghost, зум на Z)
+'''
+
+[[dependencies.corvoabilities]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.corvoabilities]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.21)"
+    ordering="NONE"
+    side="BOTH"

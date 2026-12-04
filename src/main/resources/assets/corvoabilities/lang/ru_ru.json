@@ -1,0 +1,17 @@
+{
+  "item.corvoabilities.corvo_mask": "Маска Корво Аттано",
+  "key.category.corvoabilities": "Способности Корво Аттано",
+  "key.corvoabilities.blink": "Перенос (удерживать для прицела)",
+  "key.corvoabilities.dark_vision": "Тёмное зрение",
+  "key.corvoabilities.invisibility": "Невидимость",
+  "key.corvoabilities.morph_menu": "Превращение в животных",
+  "key.corvoabilities.mask_zoom": "Оптическая линза маски",
+  "subtitle.corvoabilities.blink": "Перенос",
+  "subtitle.corvoabilities.mark_receive": "Появление Метки Чужого",
+  "subtitle.corvoabilities.dark_vision_on": "Тёмное зрение активировано",
+  "subtitle.corvoabilities.dark_vision_off": "Тёмное зрение отключено",
+  "subtitle.corvoabilities.double_jump": "Двойной прыжок",
+  "subtitle.corvoabilities.invisibility_on": "Растворение в тени",
+  "subtitle.corvoabilities.invisibility_off": "Выход из тени",
+  "subtitle.corvoabilities.morph": "Превращение"
+}

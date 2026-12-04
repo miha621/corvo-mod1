@@ -1,0 +1,17 @@
+{
+  "item.corvoabilities.corvo_mask": "Corvo Attano's Mask",
+  "key.category.corvoabilities": "Corvo Attano Abilities",
+  "key.corvoabilities.blink": "Blink (hold to aim)",
+  "key.corvoabilities.dark_vision": "Dark Vision",
+  "key.corvoabilities.invisibility": "Invisibility",
+  "key.corvoabilities.morph_menu": "Animal Morph Menu",
+  "key.corvoabilities.mask_zoom": "Mask Optical Lens",
+  "subtitle.corvoabilities.blink": "Blink",
+  "subtitle.corvoabilities.mark_receive": "Outsider's Mark Appears",
+  "subtitle.corvoabilities.dark_vision_on": "Dark Vision Activated",
+  "subtitle.corvoabilities.dark_vision_off": "Dark Vision Deactivated",
+  "subtitle.corvoabilities.double_jump": "Double Jump",
+  "subtitle.corvoabilities.invisibility_on": "Vanished into Shadows",
+  "subtitle.corvoabilities.invisibility_off": "Emerged from Shadows",
+  "subtitle.corvoabilities.morph": "Animal Morph"
+}
