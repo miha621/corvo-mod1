@@ -57,14 +57,14 @@ public class MorphSelectionScreen extends Screen {
             allAnimals.addAll(MorphHelper.getAllPeacefulAnimals(mc.level));
         }
 
-        panelWidth = Math.min(460, this.width - 24);
-        panelHeight = Math.min(290, this.height - 24);
+        panelWidth = Math.min(470, this.width - 24);
+        panelHeight = Math.min(300, this.height - 24);
         panelLeft = (this.width - panelWidth) / 2;
         panelTop = (this.height - panelHeight) / 2;
 
         tableX = panelLeft + 12;
         tableY = panelTop + 56;
-        tableW = (int) (panelWidth * 0.52);
+        tableW = (int) (panelWidth * 0.50);
         tableH = panelHeight - 98;
 
         this.searchBox = new EditBox(this.font, tableX, panelTop + 30, tableW, 18, Component.literal("Поиск..."));
@@ -75,7 +75,6 @@ public class MorphSelectionScreen extends Screen {
         int rightX = tableX + tableW + 14;
         int rightW = panelLeft + panelWidth - 12 - rightX;
 
-        // Кнопка превращения в выбранное животное
         this.addRenderableWidget(Button.builder(Component.literal("Превратиться"), btn -> {
             if (selectedType != null) {
                 ResourceLocation key = ForgeRegistries.ENTITY_TYPES.getKey(selectedType);
@@ -86,13 +85,11 @@ public class MorphSelectionScreen extends Screen {
             }
         }).bounds(rightX, panelTop + panelHeight - 62, rightW, 20).build());
 
-        // Кнопка возврата в облик человека (Корво)
         this.addRenderableWidget(Button.builder(Component.literal("Вернуть облик человека"), btn -> {
             ModMessages.sendToServer(new MorphC2SPacket(""));
             this.onClose();
         }).bounds(rightX, panelTop + panelHeight - 36, rightW, 20).build());
 
-        // Кнопка закрытия
         this.addRenderableWidget(Button.builder(Component.literal("Закрыть"), btn -> this.onClose())
                 .bounds(tableX, panelTop + panelHeight - 32, tableW, 20).build());
 
@@ -123,15 +120,12 @@ public class MorphSelectionScreen extends Screen {
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         this.renderBackground(guiGraphics);
 
-        // Фон главного окна в стиле Dishonored
         guiGraphics.fill(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, 0xEA10141A);
         guiGraphics.renderOutline(panelLeft, panelTop, panelWidth, panelHeight, 0xFFC89B42);
 
-        // Заголовок
         guiGraphics.drawCenteredString(this.font, "§6Таблица превращения — Мирные животные (" + filteredAnimals.size() + ")",
                 panelLeft + panelWidth / 2, panelTop + 10, 0xFFFFFF);
 
-        // Левая таблица со списком животных
         guiGraphics.fill(tableX, tableY, tableX + tableW, tableY + tableH, 0xCC0A0D12);
         guiGraphics.renderOutline(tableX, tableY, tableW, tableH, 0xFF5A4A28);
 
@@ -167,7 +161,6 @@ public class MorphSelectionScreen extends Screen {
         }
         guiGraphics.disableScissor();
 
-        // Полоса прокрутки таблицы
         int maxScroll = Math.max(0, filteredAnimals.size() * ROW_HEIGHT - tableH);
         if (maxScroll > 0) {
             int thumbH = Math.max(18, (int) ((float) tableH * tableH / (filteredAnimals.size() * ROW_HEIGHT)));
@@ -175,7 +168,7 @@ public class MorphSelectionScreen extends Screen {
             guiGraphics.fill(tableX + tableW - 4, thumbY, tableX + tableW - 1, thumbY + thumbH, 0xFFC89B42);
         }
 
-        // Правая панель с 3D-моделькой выбранного животного
+        // Правая панель с 3D-моделькой и описанием способности животного
         int rightX = tableX + tableW + 14;
         int rightW = panelLeft + panelWidth - 12 - rightX;
         int previewTop = panelTop + 30;
@@ -189,9 +182,9 @@ public class MorphSelectionScreen extends Screen {
             LivingEntity preview = getOrCreatePreview(selectedType);
             if (preview != null) {
                 int centerX = rightX + rightW / 2;
-                int baseY = previewBottom - 36;
+                int baseY = previewBottom - 46;
                 float maxDim = Math.max(preview.getBbWidth(), preview.getBbHeight());
-                int scale = (int) Mth.clamp(54.0F / Math.max(0.65F, maxDim), 18.0F, 64.0F);
+                int scale = (int) Mth.clamp(50.0F / Math.max(0.65F, maxDim), 18.0F, 60.0F);
 
                 guiGraphics.enableScissor(rightX + 2, previewTop + 2, rightX + rightW - 2, previewBottom - 2);
                 InventoryScreen.renderEntityInInventoryFollowsMouse(
@@ -200,17 +193,20 @@ public class MorphSelectionScreen extends Screen {
                         baseY,
                         scale,
                         (float) centerX - mouseX,
-                        (float) (baseY - 30) - mouseY,
+                        (float) (baseY - 28) - mouseY,
                         preview
                 );
                 guiGraphics.disableScissor();
 
                 String name = selectedType.getDescription().getString();
-                guiGraphics.drawCenteredString(this.font, "§6" + name, centerX, previewTop + 8, 0xFFFFFF);
+                guiGraphics.drawCenteredString(this.font, "§6" + name, centerX, previewTop + 7, 0xFFFFFF);
 
-                String stats = String.format(Locale.ROOT, "Размер: %.1f x %.1f  |  HP: %.0f",
+                String perk = MorphHelper.getAbilityDescription(selectedType);
+                guiGraphics.drawCenteredString(this.font, "§b" + perk, centerX, previewBottom - 26, 0xFFFFFF);
+
+                String stats = String.format(Locale.ROOT, "Размер: %.1fx%.1f | HP: %.0f",
                         preview.getBbWidth(), preview.getBbHeight(), preview.getMaxHealth());
-                guiGraphics.drawCenteredString(this.font, stats, centerX, previewBottom - 16, 0xFFB8C4D0);
+                guiGraphics.drawCenteredString(this.font, stats, centerX, previewBottom - 13, 0xFFB8C4D0);
             }
         }
 
@@ -242,7 +238,6 @@ public class MorphSelectionScreen extends Screen {
             if (index >= 0 && index < filteredAnimals.size()) {
                 EntityType<?> clicked = filteredAnimals.get(index);
                 if (clicked == selectedType) {
-                    // Повторный клик по уже выбранному животному — мгновенное превращение
                     ResourceLocation key = ForgeRegistries.ENTITY_TYPES.getKey(clicked);
                     if (key != null) {
                         ModMessages.sendToServer(new MorphC2SPacket(key.toString()));

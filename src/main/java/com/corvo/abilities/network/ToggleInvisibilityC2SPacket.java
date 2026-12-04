@@ -43,7 +43,6 @@ public class ToggleInvisibilityC2SPacket {
                     false,
                     false
             ));
-            // Сбрасываем агро ближайших мобов
             List<Mob> nearbyMobs = level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(32.0));
             for (Mob mob : nearbyMobs) {
                 if (mob.getTarget() == player) {
@@ -52,7 +51,7 @@ public class ToggleInvisibilityC2SPacket {
             }
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
                     ModSounds.INVISIBILITY_ON.get(), SoundSource.PLAYERS, 0.7F, 0.85F);
-            player.displayClientMessage(Component.literal("§3Невидимость: ВКЛ"), true);
+            player.displayClientMessage(Component.literal("§3Невидимость: ВКЛ §7(бесшумные шаги)"), true);
         } else {
             player.removeEffect(MobEffects.INVISIBILITY);
             level.playSound(null, player.getX(), player.getY(), player.getZ(),

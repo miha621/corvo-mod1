@@ -8,6 +8,15 @@
       }
     ]
   },
+  "blink_charge": {
+    "subtitle": "subtitle.corvoabilities.blink_charge",
+    "sounds": [
+      {
+        "name": "minecraft:block.respawn_anchor.charge",
+        "type": "event"
+      }
+    ]
+  },
   "mark_receive": {
     "subtitle": "subtitle.corvoabilities.mark_receive",
     "sounds": [
@@ -67,6 +76,33 @@
     "sounds": [
       {
         "name": "minecraft:entity.evoker.cast_spell",
+        "type": "event"
+      }
+    ]
+  },
+  "mask_lens_open": {
+    "subtitle": "subtitle.corvoabilities.mask_lens_open",
+    "sounds": [
+      {
+        "name": "minecraft:block.piston.extend",
+        "type": "event"
+      }
+    ]
+  },
+  "mask_lens_close": {
+    "subtitle": "subtitle.corvoabilities.mask_lens_close",
+    "sounds": [
+      {
+        "name": "minecraft:block.piston.contract",
+        "type": "event"
+      }
+    ]
+  },
+  "mask_lens_click": {
+    "subtitle": "subtitle.corvoabilities.mask_lens_click",
+    "sounds": [
+      {
+        "name": "minecraft:block.lever.click",
         "type": "event"
       }
     ]

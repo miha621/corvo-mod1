@@ -36,7 +36,7 @@ public class ModCommands {
                 Commands.literal("GR73-ghost")
                         .executes(context -> {
                             ServerPlayer player = context.getSource().getPlayerOrException();
-                            giveCorvoMask(player);
+                            giveCorvoArmorSet(player);
                             return 1;
                         })
         );
@@ -50,26 +50,31 @@ public class ModCommands {
             activateOutsiderMark(event.getPlayer());
         } else if (text.equals("GR73-ghost")) {
             event.setCanceled(true);
-            giveCorvoMask(event.getPlayer());
+            giveCorvoArmorSet(event.getPlayer());
         }
     }
 
-    private static void giveCorvoMask(ServerPlayer player) {
-        ItemStack mask = new ItemStack(ModItems.CORVO_MASK.get());
-
-        if (player.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
-            player.setItemSlot(EquipmentSlot.HEAD, mask);
-        } else if (!player.getInventory().add(mask)) {
-            player.drop(mask, false);
-        }
+    private static void giveCorvoArmorSet(ServerPlayer player) {
+        equipOrGive(player, EquipmentSlot.HEAD, new ItemStack(ModItems.CORVO_MASK.get()));
+        equipOrGive(player, EquipmentSlot.CHEST, new ItemStack(ModItems.CORVO_CHESTPLATE.get()));
+        equipOrGive(player, EquipmentSlot.LEGS, new ItemStack(ModItems.CORVO_LEGGINGS.get()));
+        equipOrGive(player, EquipmentSlot.FEET, new ItemStack(ModItems.CORVO_BOOTS.get()));
 
         ServerLevel level = player.serverLevel();
-        level.sendParticles(ParticleTypes.SMOKE, player.getX(), player.getY() + 1.5, player.getZ(), 18, 0.35, 0.35, 0.35, 0.03);
-        level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, player.getX(), player.getY() + 1.5, player.getZ(), 10, 0.3, 0.3, 0.3, 0.02);
+        level.sendParticles(ParticleTypes.SMOKE, player.getX(), player.getY() + 1.1, player.getZ(), 28, 0.45, 0.7, 0.45, 0.03);
+        level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, player.getX(), player.getY() + 1.1, player.getZ(), 16, 0.4, 0.65, 0.4, 0.02);
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.ARMOR_EQUIP_NETHERITE, SoundSource.PLAYERS, 1.0F, 0.85F);
 
-        player.displayClientMessage(Component.literal("§6Вы получили маску Корво Аттано."), true);
+        player.displayClientMessage(Component.literal("§6Вы получили полный комплект брони Корво Аттано."), true);
+    }
+
+    private static void equipOrGive(ServerPlayer player, EquipmentSlot slot, ItemStack stack) {
+        if (player.getItemBySlot(slot).isEmpty()) {
+            player.setItemSlot(slot, stack);
+        } else if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
+        }
     }
 
     private static void activateOutsiderMark(ServerPlayer player) {

@@ -50,7 +50,8 @@ public class MorphC2SPacket {
             ResourceLocation rl = ResourceLocation.tryParse(this.entityId);
             EntityType<?> type = rl != null ? ForgeRegistries.ENTITY_TYPES.getValue(rl) : null;
             String name = type != null ? type.getDescription().getString() : this.entityId;
-            player.displayClientMessage(Component.literal("§6Вы превратились в: §f" + name), true);
+            String perk = MorphHelper.getAbilityDescription(type);
+            player.displayClientMessage(Component.literal("§6Облик: §f" + name + " §7(" + perk + ")"), true);
         }
     }
 }

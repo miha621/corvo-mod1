@@ -2,9 +2,17 @@ package com.corvo.abilities.client;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
 import com.corvo.abilities.data.CorvoData;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -61,10 +69,14 @@ public class MorphAndInvisibilityRenderer {
     @SubscribeEvent
     public static void onRenderPlayerPre(RenderPlayerEvent.Pre event) {
         Player player = event.getEntity();
+        Minecraft mc = Minecraft.getInstance();
 
-        // 1. Полная невидимость (скрывает тело, броню и предметы в руках)
+        // 1. Невидимость: для других игроков полностью невидим, для себя от 3-го лица — призрачный силуэт
         if (CorvoData.isInvisible(player)) {
             event.setCanceled(true);
+            if (player == mc.player && player instanceof AbstractClientPlayer acp) {
+                renderGhostlySelfSilhouette(event, acp);
+            }
             return;
         }
 
@@ -77,7 +89,6 @@ public class MorphAndInvisibilityRenderer {
 
         event.setCanceled(true);
 
-        // Синхронизируем повороты тела, головы и состояния анимации
         dummy.yBodyRot = player.yBodyRot;
         dummy.yBodyRotO = player.yBodyRotO;
         dummy.yHeadRot = player.yHeadRot;
@@ -91,7 +102,7 @@ public class MorphAndInvisibilityRenderer {
         dummy.setOnGround(player.onGround());
         dummy.setShiftKeyDown(player.isShiftKeyDown());
 
-        EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
         dispatcher.render(
                 dummy,
                 0.0D, 0.0D, 0.0D,
@@ -101,6 +112,44 @@ public class MorphAndInvisibilityRenderer {
                 event.getMultiBufferSource(),
                 event.getPackedLight()
         );
+    }
+
+    private static void renderGhostlySelfSilhouette(RenderPlayerEvent.Pre event, AbstractClientPlayer player) {
+        float pt = event.getPartialTick();
+        PoseStack poseStack = event.getPoseStack();
+        PlayerModel<AbstractClientPlayer> model = event.getRenderer().getModel();
+
+        model.setAllVisible(true);
+        model.crouching = player.isCrouching();
+        model.attackTime = player.getAttackAnim(pt);
+        model.riding = player.isPassenger();
+        model.young = player.isBaby();
+
+        float bodyRot = Mth.rotLerp(pt, player.yBodyRotO, player.yBodyRot);
+        float headRot = Mth.rotLerp(pt, player.yHeadRotO, player.yHeadRot);
+        float netHeadYaw = Mth.wrapDegrees(headRot - bodyRot);
+        float headPitch = Mth.lerp(pt, player.xRotO, player.getXRot());
+        float ageInTicks = player.tickCount + pt;
+        float walkSpeed = Math.min(1.0F, player.walkAnimation.speed(pt));
+        float walkPos = player.walkAnimation.position(pt);
+
+        poseStack.pushPose();
+        if (player.isCrouching()) {
+            poseStack.translate(0.0D, -0.125D, 0.0D);
+        }
+        poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - bodyRot));
+        poseStack.scale(-1.0F, -1.0F, 1.0F);
+        poseStack.scale(0.9375F, 0.9375F, 0.9375F);
+        poseStack.translate(0.0F, -1.501F, 0.0F);
+
+        model.prepareMobModel(player, walkPos, walkSpeed, pt);
+        model.setupAnim(player, walkPos, walkSpeed, ageInTicks, netHeadYaw, headPitch);
+
+        RenderType ghostType = RenderType.entityTranslucent(player.getSkinTextureLocation());
+        VertexConsumer vc = event.getMultiBufferSource().getBuffer(ghostType);
+        model.renderToBuffer(poseStack, vc, event.getPackedLight(), OverlayTexture.NO_OVERLAY, 0.55F, 0.88F, 1.0F, 0.34F);
+
+        poseStack.popPose();
     }
 
     private static LivingEntity getOrCreateMorphEntity(Player player, String morphId) {

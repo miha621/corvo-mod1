@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 public class CorvoMaskItem extends ArmorItem {
 
     public CorvoMaskItem() {
-        super(ModArmorMaterials.CORVO_MASK, Type.HELMET, new Properties()
+        super(ModArmorMaterials.CORVO_ARMOR, Type.HELMET, new Properties()
                 .stacksTo(1)
                 .fireResistant()
                 .rarity(Rarity.EPIC));
@@ -48,7 +48,8 @@ public class CorvoMaskItem extends ArmorItem {
     public void appendHoverText(ItemStack stack, @Nullable Level level,
                                 List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.literal("Выкована Пьеро Джоплином").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Удерживайте [Z] для оптического приближения").withStyle(ChatFormatting.GOLD));
+        tooltip.add(Component.literal("Удерживайте [Z] + колёсико мыши для 3-ступенчатого зума").withStyle(ChatFormatting.GOLD));
+        tooltip.add(Component.literal("Полный сет Лорда-защитника: скорость, стойкость, неразрушимость").withStyle(ChatFormatting.DARK_AQUA));
     }
 
     @Override

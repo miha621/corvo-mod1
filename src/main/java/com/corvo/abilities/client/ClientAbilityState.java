@@ -4,10 +4,15 @@ import com.corvo.abilities.data.CorvoData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 public class ClientAbilityState {
     public static final int MAX_BLINK_ANIM_TICKS = 10;
     public static final int MAX_MARK_REVEAL_TICKS = 50;
+
+    // 3 ступени зума линзы маски Корво
+    public static final float[] MASK_ZOOM_FOVS = {0.52F, 0.28F, 0.13F};
+    public static final String[] MASK_ZOOM_LABELS = {"2.0x", "3.5x", "6.0x"};
 
     public static boolean hasOutsiderMark = false;
     public static boolean darkVisionActive = false;
@@ -16,6 +21,19 @@ public class ClientAbilityState {
     public static int blinkAnimTicks = 0;
     public static int markRevealTicks = 0;
     public static float aimProgress = 0.0F;
+
+    // Перезарядка Переноса для HUD-индикатора
+    public static int blinkCooldownTicks = 0;
+    public static int blinkMaxCooldownTicks = 60;
+
+    // Плавный рывок камеры при Переносе
+    public static Vec3 blinkDashStart = null;
+    public static Vec3 blinkDashTarget = null;
+    public static int blinkDashTotalTicks = 0;
+    public static int blinkDashCurrentTick = 0;
+
+    // Текущая ступень приближения маски (0..2)
+    public static int maskZoomStep = 1;
 
     public static void handleMarkSync(boolean hasMark, boolean playRevealAnim) {
         hasOutsiderMark = hasMark;
@@ -57,21 +75,57 @@ public class ClientAbilityState {
         return mc.player != null && CorvoData.isInvisible(mc.player);
     }
 
-    public static void triggerBlinkEffect() {
-        blinkAnimTicks = MAX_BLINK_ANIM_TICKS;
+    public static boolean isLocalPlayerMorphed() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return false;
+        String id = CorvoData.getMorphId(mc.player);
+        return id != null && !id.isEmpty();
     }
 
-    public static void tick() {
+    public static void triggerBlinkDash(Vec3 start, Vec3 target, int dashTicks, int cooldownTicks) {
+        blinkAnimTicks = MAX_BLINK_ANIM_TICKS;
+        blinkDashStart = start;
+        blinkDashTarget = target;
+        blinkDashTotalTicks = Math.max(1, dashTicks);
+        blinkDashCurrentTick = 0;
+        blinkMaxCooldownTicks = Math.max(1, cooldownTicks);
+        blinkCooldownTicks = cooldownTicks;
+    }
+
+    public static boolean isBlinkDashing() {
+        return blinkDashStart != null && blinkDashTarget != null && blinkDashCurrentTick < blinkDashTotalTicks;
+    }
+
+    public static void tick(Player localPlayer) {
         if (blinkAnimTicks > 0) {
             blinkAnimTicks--;
         }
         if (markRevealTicks > 0) {
             markRevealTicks--;
         }
+        if (blinkCooldownTicks > 0) {
+            blinkCooldownTicks--;
+        }
         if (isAimingBlink) {
             aimProgress = Math.min(1.0F, aimProgress + 0.25F);
         } else {
             aimProgress = Math.max(0.0F, aimProgress - 0.25F);
+        }
+
+        // Плавный пролёт игрока и камеры к точке Переноса
+        if (localPlayer != null && isBlinkDashing()) {
+            blinkDashCurrentTick++;
+            float linearT = (float) blinkDashCurrentTick / (float) blinkDashTotalTicks;
+            float easedT = 1.0F - (1.0F - linearT) * (1.0F - linearT);
+            Vec3 nextPos = blinkDashStart.lerp(blinkDashTarget, easedT);
+            localPlayer.setPos(nextPos.x, nextPos.y, nextPos.z);
+            localPlayer.setDeltaMovement(Vec3.ZERO);
+            localPlayer.fallDistance = 0.0F;
+
+            if (blinkDashCurrentTick >= blinkDashTotalTicks) {
+                blinkDashStart = null;
+                blinkDashTarget = null;
+            }
         }
     }
 
@@ -82,6 +136,12 @@ public class ClientAbilityState {
         blinkAnimTicks = 0;
         markRevealTicks = 0;
         aimProgress = 0.0F;
+        blinkCooldownTicks = 0;
+        blinkDashStart = null;
+        blinkDashTarget = null;
+        blinkDashCurrentTick = 0;
+        blinkDashTotalTicks = 0;
+        maskZoomStep = 1;
         MorphAndInvisibilityRenderer.clearAllCache();
     }
 }

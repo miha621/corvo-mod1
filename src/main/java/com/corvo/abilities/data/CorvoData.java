@@ -1,27 +1,85 @@
 package com.corvo.abilities.data;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
+import com.corvo.abilities.item.ModItems;
 import com.corvo.abilities.network.ModMessages;
 import com.corvo.abilities.network.SyncInvisibilityS2CPacket;
 import com.corvo.abilities.network.SyncMarkS2CPacket;
 import com.corvo.abilities.network.SyncMorphS2CPacket;
+import com.corvo.abilities.util.MorphHelper;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.PlayLevelSoundEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.VanillaGameEvent;
 import net.minecraftforge.event.entity.EntityEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
+import net.minecraftforge.event.entity.living.LivingFallEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = CorvoAbilitiesMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class CorvoData {
     public static final String MARK_KEY = "corvo_has_outsider_mark";
     public static final String INVIS_KEY = "corvo_invisibility_active";
     public static final String MORPH_KEY = "corvo_morph_entity";
+    private static final String MORPH_FLIGHT_KEY = "corvo_morph_granted_flight";
+    private static final String BLINK_FALL_IMMUNE_KEY = "corvo_blink_fall_immune";
+    private static final String BLINK_FALL_GRACE_KEY = "corvo_blink_fall_grace";
+
+    public static class ServerBlinkDash {
+        public final Vec3 startPos;
+        public final Vec3 targetPos;
+        public final int totalTicks;
+        public int currentTick = 0;
+
+        public ServerBlinkDash(Vec3 startPos, Vec3 targetPos, int totalTicks) {
+            this.startPos = startPos;
+            this.targetPos = targetPos;
+            this.totalTicks = totalTicks;
+        }
+    }
+
+    private static final Map<UUID, ServerBlinkDash> ACTIVE_DASHES = new HashMap<>();
+
+    public static void startServerBlinkDash(ServerPlayer player, Vec3 startPos, Vec3 targetPos, int ticks) {
+        ACTIVE_DASHES.put(player.getUUID(), new ServerBlinkDash(startPos, targetPos, ticks));
+        player.noPhysics = true;
+        player.fallDistance = 0.0F;
+        // Полный иммунитет к урону от падения после телепорта до безопасного приземления
+        player.getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, true);
+        player.getPersistentData().putInt(BLINK_FALL_GRACE_KEY, 0);
+    }
+
+    public static boolean isBlinkFallImmune(Player player) {
+        return ACTIVE_DASHES.containsKey(player.getUUID())
+                || player.getPersistentData().getBoolean(BLINK_FALL_IMMUNE_KEY);
+    }
+
+    public static boolean isWearingFullCorvoSet(Player player) {
+        return player.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.CORVO_MASK.get())
+                && player.getItemBySlot(EquipmentSlot.CHEST).is(ModItems.CORVO_CHESTPLATE.get())
+                && player.getItemBySlot(EquipmentSlot.LEGS).is(ModItems.CORVO_LEGGINGS.get())
+                && player.getItemBySlot(EquipmentSlot.FEET).is(ModItems.CORVO_BOOTS.get());
+    }
 
     public static boolean hasMark(Player player) {
         return player.getPersistentData().getBoolean(MARK_KEY);
@@ -48,8 +106,31 @@ public class CorvoData {
     public static void setMorph(ServerPlayer player, String entityId) {
         String safeId = entityId == null ? "" : entityId;
         player.getPersistentData().putString(MORPH_KEY, safeId);
+        updateMorphFlight(player, safeId);
         player.refreshDimensions();
         ModMessages.sendToTrackingAndSelf(new SyncMorphS2CPacket(player.getId(), safeId), player);
+    }
+
+    private static void updateMorphFlight(ServerPlayer player, String morphId) {
+        boolean shouldFly = MorphHelper.canFly(morphId);
+        boolean grantedBefore = player.getPersistentData().getBoolean(MORPH_FLIGHT_KEY);
+
+        if (shouldFly) {
+            if (!player.isCreative() && !player.isSpectator()) {
+                if (!player.getAbilities().mayfly) {
+                    player.getAbilities().mayfly = true;
+                    player.onUpdateAbilities();
+                }
+                player.getPersistentData().putBoolean(MORPH_FLIGHT_KEY, true);
+            }
+        } else if (grantedBefore) {
+            player.getPersistentData().putBoolean(MORPH_FLIGHT_KEY, false);
+            if (!player.isCreative() && !player.isSpectator()) {
+                player.getAbilities().mayfly = false;
+                player.getAbilities().flying = false;
+                player.onUpdateAbilities();
+            }
+        }
     }
 
     public static void syncAllForSelf(ServerPlayer player) {
@@ -59,16 +140,135 @@ public class CorvoData {
     }
 
     @SubscribeEvent
+    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (!(event.player instanceof ServerPlayer player)) return;
+
+        // 1. Плавный серверный рывок Переноса (Blink)
+        ServerBlinkDash dash = ACTIVE_DASHES.get(player.getUUID());
+        if (dash != null) {
+            dash.currentTick++;
+            player.fallDistance = 0.0F;
+            player.setDeltaMovement(Vec3.ZERO);
+
+            if (dash.currentTick <= dash.totalTicks) {
+                float linearT = (float) dash.currentTick / (float) dash.totalTicks;
+                float easedT = 1.0F - (1.0F - linearT) * (1.0F - linearT);
+                Vec3 nextPos = dash.startPos.lerp(dash.targetPos, easedT);
+                player.setPos(nextPos.x, nextPos.y, nextPos.z);
+                player.noPhysics = true;
+            } else {
+                ACTIVE_DASHES.remove(player.getUUID());
+                player.noPhysics = player.isSpectator();
+                player.fallDistance = 0.0F;
+                if (player.position().distanceToSqr(dash.targetPos) > 0.25D) {
+                    player.teleportTo(dash.targetPos.x, dash.targetPos.y, dash.targetPos.z);
+                }
+            }
+        }
+
+        // 2. Полная защита от урона падением после Переноса до полного приземления
+        if (player.getPersistentData().getBoolean(BLINK_FALL_IMMUNE_KEY)) {
+            player.fallDistance = 0.0F;
+            if (!ACTIVE_DASHES.containsKey(player.getUUID())) {
+                if (player.onGround() || player.isInWater() || player.onClimbable()) {
+                    int grace = player.getPersistentData().getInt(BLINK_FALL_GRACE_KEY) + 1;
+                    if (grace >= 6) {
+                        player.getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, false);
+                        player.getPersistentData().putInt(BLINK_FALL_GRACE_KEY, 0);
+                    } else {
+                        player.getPersistentData().putInt(BLINK_FALL_GRACE_KEY, grace);
+                    }
+                } else {
+                    player.getPersistentData().putInt(BLINK_FALL_GRACE_KEY, 0);
+                }
+            }
+        }
+
+        // 3. Пассивный бонус полного комплекта брони Корво Аттано (скорость Лорда-защитника)
+        if (isWearingFullCorvoSet(player) && player.tickCount % 20 == 0) {
+            player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 50, 0, false, false, false));
+        }
+
+        // 4. Способности животных в облике превращения
+        String morphId = getMorphId(player);
+        if (morphId != null && !morphId.isEmpty()) {
+            if (MorphHelper.canFly(morphId)) {
+                updateMorphFlight(player, morphId);
+                player.fallDistance = 0.0F;
+            }
+
+            if (MorphHelper.isAquatic(morphId)) {
+                player.setAirSupply(player.getMaxAirSupply());
+                if (player.tickCount % 15 == 0) {
+                    player.addEffect(new MobEffectInstance(MobEffects.WATER_BREATHING, 45, 0, false, false, false));
+                }
+                if (player.isInWater() && player.tickCount % 10 == 0) {
+                    player.addEffect(new MobEffectInstance(MobEffects.DOLPHINS_GRACE, 35, 0, false, false, false));
+                }
+            }
+
+            if (MorphHelper.isFastRunner(morphId) && player.tickCount % 15 == 0) {
+                player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 45, 1, false, false, false));
+            }
+
+            if (MorphHelper.isHighJumper(morphId) && player.tickCount % 15 == 0) {
+                player.addEffect(new MobEffectInstance(MobEffects.JUMP, 45, 1, false, false, false));
+            }
+
+            if (MorphHelper.canGlide(morphId)) {
+                if (!player.onGround() && player.getDeltaMovement().y < -0.05) {
+                    player.fallDistance = 0.0F;
+                    if (player.tickCount % 8 == 0) {
+                        player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 25, 0, false, false, false));
+                    }
+                }
+            }
+        } else if (player.getPersistentData().getBoolean(MORPH_FLIGHT_KEY)) {
+            updateMorphFlight(player, "");
+        }
+    }
+
+    // Полная отмена урона от падения при использовании Переноса (Blink)
+    @SubscribeEvent
+    public static void onLivingFall(LivingFallEvent event) {
+        if (event.getEntity() instanceof Player player && isBlinkFallImmune(player)) {
+            event.setDistance(0.0F);
+            event.setDamageMultiplier(0.0F);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLivingHurt(LivingHurtEvent event) {
+        if (event.getEntity() instanceof Player player
+                && event.getSource().is(DamageTypes.FALL)
+                && isBlinkFallImmune(player)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onPlayerClone(PlayerEvent.Clone event) {
         boolean hadMark = event.getOriginal().getPersistentData().getBoolean(MARK_KEY);
         event.getEntity().getPersistentData().putBoolean(MARK_KEY, hadMark);
         event.getEntity().getPersistentData().putBoolean(INVIS_KEY, false);
         event.getEntity().getPersistentData().putString(MORPH_KEY, "");
+        event.getEntity().getPersistentData().putBoolean(MORPH_FLIGHT_KEY, false);
+        event.getEntity().getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, false);
+        event.getEntity().getPersistentData().putInt(BLINK_FALL_GRACE_KEY, 0);
+        ACTIVE_DASHES.remove(event.getEntity().getUUID());
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        ACTIVE_DASHES.remove(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
+            updateMorphFlight(sp, getMorphId(sp));
             syncAllForSelf(sp);
             sp.refreshDimensions();
         }
@@ -85,6 +285,9 @@ public class CorvoData {
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
+            ACTIVE_DASHES.remove(sp.getUUID());
+            sp.getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, false);
+            updateMorphFlight(sp, getMorphId(sp));
             syncAllForSelf(sp);
             sp.refreshDimensions();
         }
@@ -98,7 +301,6 @@ public class CorvoData {
         }
     }
 
-    // Изменение хитбокса и высоты камеры под превращённое животное (работает и на клиенте, и на сервере)
     @SubscribeEvent
     public static void onEntitySize(EntityEvent.Size event) {
         if (!(event.getEntity() instanceof Player player)) return;
@@ -119,11 +321,57 @@ public class CorvoData {
         }
     }
 
-    // Мобы не выбирают невидимого игрока в качестве цели
     @SubscribeEvent
     public static void onLivingChangeTarget(LivingChangeTargetEvent event) {
         if (event.getNewTarget() instanceof Player player && isInvisible(player)) {
             event.setCanceled(true);
         }
+    }
+
+    @SubscribeEvent
+    public static void onPlaySoundAtEntity(PlayLevelSoundEvent.AtEntity event) {
+        if (event.getEntity() instanceof Player player && isInvisible(player)) {
+            if (isFootstepOrMovementSound(event.getSound().unwrapKey().map(ResourceKey::location).orElse(null))) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlaySoundAtPosition(PlayLevelSoundEvent.AtPosition event) {
+        ResourceLocation soundLoc = event.getSound().unwrapKey().map(ResourceKey::location).orElse(null);
+        if (!isFootstepOrMovementSound(soundLoc)) return;
+
+        Level level = event.getLevel();
+        if (level == null) return;
+
+        Vec3 soundPos = event.getPosition();
+        for (Player player : level.players()) {
+            if (isInvisible(player) && player.position().distanceToSqr(soundPos) < 5.0D) {
+                event.setCanceled(true);
+                return;
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onVanillaGameEvent(VanillaGameEvent event) {
+        if (event.getCause() instanceof Player player && isInvisible(player)) {
+            GameEvent ge = event.getVanillaEvent();
+            if (ge == GameEvent.STEP || ge == GameEvent.HIT_GROUND || ge == GameEvent.SWIM || ge == GameEvent.SPLASH) {
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    private static boolean isFootstepOrMovementSound(ResourceLocation loc) {
+        if (loc == null) return false;
+        String path = loc.getPath();
+        return path.endsWith(".step")
+                || path.contains("step.")
+                || path.endsWith(".swim")
+                || path.contains("small_fall")
+                || path.contains("big_fall")
+                || path.endsWith(".splash");
     }
 }

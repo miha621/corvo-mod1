@@ -6,12 +6,16 @@ import com.corvo.abilities.network.DoubleJumpC2SPacket;
 import com.corvo.abilities.network.ModMessages;
 import com.corvo.abilities.network.ToggleDarkVisionC2SPacket;
 import com.corvo.abilities.network.ToggleInvisibilityC2SPacket;
+import com.corvo.abilities.sound.ModSounds;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -21,6 +25,7 @@ public class ClientEvents {
     private static boolean canDoubleJump = false;
     private static boolean wasJumpKeyDown = false;
     private static boolean wasBlinkKeyDown = false;
+    private static boolean wasMaskZooming = false;
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
@@ -30,20 +35,35 @@ public class ClientEvents {
         LocalPlayer player = mc.player;
         if (player == null) return;
 
-        ClientAbilityState.tick();
+        ClientAbilityState.tick(player);
 
-        // 1. Перенос (удержание R — прицел, отпускание — телепорт)
+        // 0. Механический звук выдвижения и складывания окуляра маски Корво (Z)
+        boolean maskZoomingNow = OutsiderMarkRenderer.isUsingMaskZoom();
+        if (maskZoomingNow && !wasMaskZooming) {
+            player.playSound(ModSounds.MASK_LENS_OPEN.get(), 0.35F, 1.85F);
+            player.playSound(SoundEvents.SPYGLASS_USE, 0.85F, 1.0F);
+        } else if (!maskZoomingNow && wasMaskZooming) {
+            player.playSound(ModSounds.MASK_LENS_CLOSE.get(), 0.35F, 1.75F);
+            player.playSound(SoundEvents.SPYGLASS_STOP_USING, 0.85F, 1.0F);
+        }
+        wasMaskZooming = maskZoomingNow;
+
+        // 1. Перенос (удержание R — прицел + звук зарядки, отпускание — плавный рывок)
         boolean blinkKeyDown = ModKeyBindings.BLINK_KEY.isDown();
         if (mc.screen == null) {
             if (blinkKeyDown && !wasBlinkKeyDown) {
-                if (ClientAbilityState.hasOutsiderMark) {
-                    ClientAbilityState.isAimingBlink = true;
-                } else {
+                if (!ClientAbilityState.hasOutsiderMark) {
                     player.displayClientMessage(Component.literal("§7У вас нет Метки Чужого. Введите /GR74_ghost"), true);
+                } else if (ClientAbilityState.blinkCooldownTicks > 0) {
+                    double sec = ClientAbilityState.blinkCooldownTicks / 20.0;
+                    player.displayClientMessage(Component.literal(String.format("§7Перенос перезаряжается: %.1f сек.", sec)), true);
+                } else {
+                    ClientAbilityState.isAimingBlink = true;
+                    player.playSound(ModSounds.BLINK_CHARGE.get(), 0.45F, 1.45F);
                 }
             } else if (!blinkKeyDown && wasBlinkKeyDown && ClientAbilityState.isAimingBlink) {
                 ClientAbilityState.isAimingBlink = false;
-                if (ClientAbilityState.hasOutsiderMark) {
+                if (ClientAbilityState.hasOutsiderMark && ClientAbilityState.blinkCooldownTicks <= 0) {
                     ModMessages.sendToServer(new BlinkC2SPacket());
                 }
             }
@@ -101,6 +121,7 @@ public class ClientEvents {
             if (canDoubleJump
                     && !player.onGround()
                     && !player.getAbilities().flying
+                    && !player.getAbilities().mayfly
                     && !player.isInWater()
                     && !player.isFallFlying()
                     && !player.onClimbable()
@@ -117,10 +138,31 @@ public class ClientEvents {
         wasJumpKeyDown = isJumpKeyDown;
     }
 
+    // Колёсико мыши переключает 3 ступени зума линзы маски Корво
+    @SubscribeEvent
+    public static void onMouseScroll(InputEvent.MouseScrollingEvent event) {
+        if (!OutsiderMarkRenderer.isUsingMaskZoom()) return;
+
+        double delta = event.getScrollDelta();
+        if (delta == 0.0) return;
+
+        event.setCanceled(true);
+        int oldStep = ClientAbilityState.maskZoomStep;
+        int newStep = Mth.clamp(oldStep + (delta > 0 ? 1 : -1), 0, ClientAbilityState.MASK_ZOOM_FOVS.length - 1);
+        if (newStep != oldStep) {
+            ClientAbilityState.maskZoomStep = newStep;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) {
+                mc.player.playSound(ModSounds.MASK_LENS_CLICK.get(), 0.45F, 1.35F + newStep * 0.2F);
+            }
+        }
+    }
+
     @SubscribeEvent
     public static void onPlayerLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientAbilityState.reset();
         wasBlinkKeyDown = false;
         wasJumpKeyDown = false;
+        wasMaskZooming = false;
     }
 }

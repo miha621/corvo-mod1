@@ -42,14 +42,19 @@ public class BlinkAimRenderer {
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        RenderSystem.lineWidth(2.6F);
+        RenderSystem.lineWidth(2.8F);
 
         Tesselator tesselator = Tesselator.getInstance();
         BufferBuilder buf = tesselator.getBuilder();
         Matrix4f m = poseStack.last().pose();
 
-        float time = (mc.player.tickCount + event.getPartialTick()) * 0.12F;
+        float time = (mc.player.tickCount + event.getPartialTick()) * 0.14F;
         float pulse = 0.42F + 0.05F * Mth.sin(time * 2.0F);
+
+        // Красный цвет, если точка заблокирована; бирюзовый — если безопасно
+        float r1 = target.isSafe() ? 0.25F : 1.0F;
+        float g1 = target.isSafe() ? 0.90F : 0.25F;
+        float b1 = target.isSafe() ? 1.00F : 0.25F;
 
         buf.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
         int segments = 24;
@@ -62,15 +67,16 @@ public class BlinkAimRenderer {
             float x2 = Mth.cos(a2) * pulse;
             float z2 = Mth.sin(a2) * pulse;
 
-            buf.vertex(m, x1, 0.05F, z1).color(0.25F, 0.90F, 1.0F, 0.95F).endVertex();
-            buf.vertex(m, x2, 0.05F, z2).color(0.25F, 0.90F, 1.0F, 0.95F).endVertex();
+            buf.vertex(m, x1, 0.05F, z1).color(r1, g1, b1, 0.95F).endVertex();
+            buf.vertex(m, x2, 0.05F, z2).color(r1, g1, b1, 0.95F).endVertex();
 
             float r2 = pulse * 0.55F;
-            buf.vertex(m, Mth.cos(-a1) * r2, 0.95F, Mth.sin(-a1) * r2).color(0.55F, 0.95F, 1.0F, 0.75F).endVertex();
-            buf.vertex(m, Mth.cos(-a2) * r2, 0.95F, Mth.sin(-a2) * r2).color(0.55F, 0.95F, 1.0F, 0.75F).endVertex();
+            buf.vertex(m, Mth.cos(-a1) * r2, 0.95F, Mth.sin(-a1) * r2).color(r1, g1, b1, 0.72F).endVertex();
+            buf.vertex(m, Mth.cos(-a2) * r2, 0.95F, Mth.sin(-a2) * r2).color(r1, g1, b1, 0.72F).endVertex();
         }
 
-        if (target.isLedgeVault()) {
+        // Золотые стрелки вверх при авто-запрыгивании на уступ
+        if (target.isSafe() && target.isLedgeVault()) {
             float bob = 0.15F * Mth.sin(time * 3.0F);
             for (int k = 0; k < 2; k++) {
                 float yBase = 0.35F + k * 0.35F + bob;

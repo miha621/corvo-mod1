@@ -10,6 +10,9 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -19,9 +22,14 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Mod.EventBusSubscriber(modid = CorvoAbilitiesMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class DarkVisionRenderer {
-    private static final double VISION_RADIUS_SQ = 48.0 * 48.0;
+    // Было 48 блоков -> увеличено на 100 блоков (148 блоков)
+    private static final double PLAYER_RADIUS_SQ = 148.0 * 148.0;
+    private static final double HOSTILE_RADIUS_SQ = 36.0 * 36.0;
 
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
@@ -33,7 +41,30 @@ public class DarkVisionRenderer {
 
         Vec3 camPos = event.getCamera().getPosition();
         PoseStack poseStack = event.getPoseStack();
-        float partialTick = event.getPartialTick();
+        float pt = event.getPartialTick();
+
+        List<AABB> playerBoxes = new ArrayList<>();
+        List<AABB> hostileBoxes = new ArrayList<>();
+
+        // Игроки в радиусе 148 блоков (берём из списка всех игроков уровня)
+        for (Player target : mc.level.players()) {
+            if (target == mc.player || !target.isAlive() || target.isSpectator()) continue;
+            if (target.distanceToSqr(mc.player) <= PLAYER_RADIUS_SQ) {
+                playerBoxes.add(getInterpolatedBox(target, pt));
+            }
+        }
+
+        // Враждебные мобы рядом (до 36 блоков)
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (entity == mc.player || !entity.isAlive()) continue;
+            if (entity instanceof LivingEntity living && entity instanceof Enemy) {
+                if (living.distanceToSqr(mc.player) <= HOSTILE_RADIUS_SQ) {
+                    hostileBoxes.add(getInterpolatedBox(living, pt));
+                }
+            }
+        }
+
+        if (playerBoxes.isEmpty() && hostileBoxes.isEmpty()) return;
 
         poseStack.pushPose();
         poseStack.translate(-camPos.x, -camPos.y, -camPos.z);
@@ -49,26 +80,24 @@ public class DarkVisionRenderer {
         BufferBuilder buffer = tesselator.getBuilder();
         Matrix4f matrix = poseStack.last().pose();
 
-        // 1. Полупрозрачный золотой силуэт игроков сквозь стены
+        // 1. Полупрозрачная заливка силуэтов
         buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (Player target : mc.level.players()) {
-            if (target == mc.player || target.isSpectator()) continue;
-            if (target.distanceToSqr(mc.player) > VISION_RADIUS_SQ) continue;
-
-            AABB box = getInterpolatedBox(target, partialTick);
-            drawFilledBox(buffer, matrix, box, 1.0F, 0.78F, 0.15F, 0.28F);
+        for (AABB box : playerBoxes) {
+            drawFilledBox(buffer, matrix, box, 1.0F, 0.80F, 0.16F, 0.30F);
+        }
+        for (AABB box : hostileBoxes) {
+            drawFilledBox(buffer, matrix, box, 1.0F, 0.38F, 0.12F, 0.24F);
         }
         tesselator.end();
 
-        // 2. Яркий золотой контур поверх силуэта
-        RenderSystem.lineWidth(2.5F);
+        // 2. Яркие контуры поверх силуэтов
+        RenderSystem.lineWidth(2.4F);
         buffer.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
-        for (Player target : mc.level.players()) {
-            if (target == mc.player || target.isSpectator()) continue;
-            if (target.distanceToSqr(mc.player) > VISION_RADIUS_SQ) continue;
-
-            AABB box = getInterpolatedBox(target, partialTick);
-            drawWireframeBox(buffer, matrix, box, 1.0F, 0.9F, 0.25F, 0.95F);
+        for (AABB box : playerBoxes) {
+            drawWireframeBox(buffer, matrix, box, 1.0F, 0.92F, 0.28F, 0.96F);
+        }
+        for (AABB box : hostileBoxes) {
+            drawWireframeBox(buffer, matrix, box, 1.0F, 0.52F, 0.18F, 0.90F);
         }
         tesselator.end();
 
@@ -79,7 +108,7 @@ public class DarkVisionRenderer {
         poseStack.popPose();
     }
 
-    private static AABB getInterpolatedBox(Player target, float pt) {
+    private static AABB getInterpolatedBox(Entity target, float pt) {
         double x = Mth.lerp(pt, target.xo, target.getX());
         double y = Mth.lerp(pt, target.yo, target.getY());
         double z = Mth.lerp(pt, target.zo, target.getZ());

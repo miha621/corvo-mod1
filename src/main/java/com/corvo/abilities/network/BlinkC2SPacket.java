@@ -19,7 +19,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 public class BlinkC2SPacket {
-    private static final long COOLDOWN_TICKS = 60L; // 3 секунды
+    public static final int COOLDOWN_TICKS = 60; // 3 секунды
+    private static final int DASH_TICKS = 4;     // 0.2 сек плавного рывка камеры
     private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
 
     public BlinkC2SPacket() {}
@@ -37,19 +38,21 @@ public class BlinkC2SPacket {
         long readyTime = COOLDOWNS.getOrDefault(player.getUUID(), 0L);
 
         if (currentTime < readyTime) {
-            double secondsLeft = (readyTime - currentTime) / 20.0;
-            player.displayClientMessage(
-                    Component.literal(String.format("§7Перенос перезаряжается: %.1f сек.", secondsLeft)),
-                    true
-            );
             return;
         }
 
         Vec3 startPos = player.position();
         BlinkHelper.BlinkTarget target = BlinkHelper.findTarget(level, player);
-        Vec3 targetPos = target.position();
+        if (!target.isSafe()) {
+            player.displayClientMessage(Component.literal("§cНедостаточно места для Переноса!"), true);
+            return;
+        }
 
+        Vec3 targetPos = target.position();
         double distance = startPos.distanceTo(targetPos);
+        if (distance < 0.35) return;
+
+        // Шлейф частиц Бездны по всей траектории пролёта
         int steps = Math.max(8, (int) (distance * 2.5));
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
@@ -63,18 +66,20 @@ public class BlinkC2SPacket {
             }
         }
 
+        // Эффекты старта и прибытия
         level.sendParticles(ParticleTypes.REVERSE_PORTAL, startPos.x, startPos.y + 1.0, startPos.z, 22, 0.3, 0.55, 0.3, 0.12);
         level.playSound(null, startPos.x, startPos.y, startPos.z, ModSounds.BLINK.get(), SoundSource.PLAYERS, 0.9F, 0.65F);
-
-        player.fallDistance = 0.0F;
-        player.teleportTo(targetPos.x, targetPos.y, targetPos.z);
 
         level.sendParticles(ParticleTypes.REVERSE_PORTAL, targetPos.x, targetPos.y + 1.0, targetPos.z, 26, 0.35, 0.6, 0.35, 0.14);
         level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, targetPos.x, targetPos.y + 1.0, targetPos.z, 12, 0.3, 0.4, 0.3, 0.06);
         level.playSound(null, targetPos.x, targetPos.y, targetPos.z, ModSounds.BLINK.get(), SoundSource.PLAYERS, 0.95F, 0.72F);
         level.playSound(null, targetPos.x, targetPos.y, targetPos.z, SoundEvents.PHANTOM_FLAP, SoundSource.PLAYERS, 0.75F, 1.45F);
 
-        ModMessages.sendToPlayer(new BlinkEffectS2CPacket(), player);
+        // Запускаем плавный быстрый пролёт на сервере и клиенте
+        int dashTicks = distance < 3.0 ? 2 : DASH_TICKS;
+        CorvoData.startServerBlinkDash(player, startPos, targetPos, dashTicks);
+        ModMessages.sendToPlayer(new BlinkEffectS2CPacket(startPos, targetPos, dashTicks, COOLDOWN_TICKS), player);
+
         COOLDOWNS.put(player.getUUID(), currentTime + COOLDOWN_TICKS);
     }
 }

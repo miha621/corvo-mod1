@@ -29,6 +29,9 @@ public class CorvoAbilitiesMod {
     private void addCreative(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.COMBAT) {
             event.accept(ModItems.CORVO_MASK);
+            event.accept(ModItems.CORVO_CHESTPLATE);
+            event.accept(ModItems.CORVO_LEGGINGS);
+            event.accept(ModItems.CORVO_BOOTS);
         }
     }
 }

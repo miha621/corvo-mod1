@@ -19,7 +19,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(CorvoAbilitiesMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "3.0")
+                .networkProtocolVersion(() -> "3.1")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();

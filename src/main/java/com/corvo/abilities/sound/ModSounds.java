@@ -13,6 +13,7 @@ public class ModSounds {
             DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, CorvoAbilitiesMod.MOD_ID);
 
     public static final RegistryObject<SoundEvent> BLINK = registerSound("blink");
+    public static final RegistryObject<SoundEvent> BLINK_CHARGE = registerSound("blink_charge");
     public static final RegistryObject<SoundEvent> MARK_RECEIVE = registerSound("mark_receive");
     public static final RegistryObject<SoundEvent> DARK_VISION_ON = registerSound("dark_vision_on");
     public static final RegistryObject<SoundEvent> DARK_VISION_OFF = registerSound("dark_vision_off");
@@ -20,6 +21,9 @@ public class ModSounds {
     public static final RegistryObject<SoundEvent> INVISIBILITY_ON = registerSound("invisibility_on");
     public static final RegistryObject<SoundEvent> INVISIBILITY_OFF = registerSound("invisibility_off");
     public static final RegistryObject<SoundEvent> MORPH = registerSound("morph");
+    public static final RegistryObject<SoundEvent> MASK_LENS_OPEN = registerSound("mask_lens_open");
+    public static final RegistryObject<SoundEvent> MASK_LENS_CLOSE = registerSound("mask_lens_close");
+    public static final RegistryObject<SoundEvent> MASK_LENS_CLICK = registerSound("mask_lens_click");
 
     private static RegistryObject<SoundEvent> registerSound(String name) {
         return SOUND_EVENTS.register(name,
