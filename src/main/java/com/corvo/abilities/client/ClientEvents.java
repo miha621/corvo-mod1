@@ -1,6 +1,7 @@
 package com.corvo.abilities.client;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
+import com.corvo.abilities.network.BlinkAimStateC2SPacket;
 import com.corvo.abilities.network.BlinkC2SPacket;
 import com.corvo.abilities.network.DoubleJumpC2SPacket;
 import com.corvo.abilities.network.ModMessages;
@@ -29,7 +30,6 @@ public class ClientEvents {
     private static boolean wasBlinkKeyDown = false;
     private static boolean wasMaskZooming = false;
 
-    // Плавное замедление чувствительности мыши в зуме маски с гарантированным восстановлением
     private static Double savedMouseSensitivity = null;
     private static int lastAppliedZoomStep = -1;
     private static boolean shutdownHookRegistered = false;
@@ -62,14 +62,19 @@ public class ClientEvents {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
 
-        // Фаза START (до обработки обычного прыжка игрой): гарантирует, что 1-й Пробел — обычный прыжок,
-        // а 2-е нажатие Пробела в воздухе активирует Двойной прыжок
+        // Фаза START: двойной прыжок + удержание нулевой скорости в воздухе при прицеливании Переносом
         if (event.phase == TickEvent.Phase.START) {
             if (player == null) {
                 canDoubleJump = false;
                 wasJumpKeyDown = false;
                 airTicks = 0;
                 return;
+            }
+
+            // Мгновенно гасим падение ещё до тика физики, пока активен режим зависания
+            if (ClientAbilityState.isAimHoveringNow || ClientAbilityState.isBlinkDashing()) {
+                player.setDeltaMovement(Vec3.ZERO);
+                player.fallDistance = 0.0F;
             }
 
             boolean isJumpKeyDown = mc.options.keyJump.isDown();
@@ -86,7 +91,6 @@ public class ClientEvents {
                 airTicks++;
             }
 
-            // Активация строго на повторное нажатие Пробела уже в воздухе (после отрыва от земли)
             if (isJumpKeyDown && !wasJumpKeyDown && mc.screen == null) {
                 if (canDoubleJump
                         && !player.onGround()
@@ -111,7 +115,7 @@ public class ClientEvents {
             return;
         }
 
-        // Фаза END: остальные способности и анимации
+        // Фаза END
         if (event.phase != TickEvent.Phase.END) return;
 
         if (player == null) {
@@ -119,9 +123,7 @@ public class ClientEvents {
             return;
         }
 
-        ClientAbilityState.tick(player);
-
-        // 0. Окуляр маски Корво (Z): звуки механики + комфортное замедление чувствительности мыши
+        // 0. Окуляр маски Корво (Z)
         boolean maskZoomingNow = OutsiderMarkRenderer.isUsingMaskZoom();
         if (maskZoomingNow) {
             if (!wasMaskZooming) {
@@ -140,7 +142,7 @@ public class ClientEvents {
         }
         wasMaskZooming = maskZoomingNow;
 
-        // 1. Перенос (удержание R — тихий шёпот Бездны и прицел до 50 блоков, отпускание — теневой рывок)
+        // 1. Перенос (удержание R — зависание в воздухе + прицел; отпускание — невидимый рывок)
         boolean blinkKeyDown = ModKeyBindings.BLINK_KEY.isDown();
         if (mc.screen == null) {
             if (blinkKeyDown && !wasBlinkKeyDown) {
@@ -151,18 +153,24 @@ public class ClientEvents {
                     player.displayClientMessage(Component.literal(String.format("§7Перенос перезаряжается: %.1f сек.", sec)), true);
                 } else {
                     ClientAbilityState.isAimingBlink = true;
+                    ModMessages.sendToServer(new BlinkAimStateC2SPacket(true));
                     player.playSound(ModSounds.BLINK_CHARGE.get(), 0.65F, 0.90F);
                 }
             } else if (!blinkKeyDown && wasBlinkKeyDown && ClientAbilityState.isAimingBlink) {
                 ClientAbilityState.isAimingBlink = false;
+                ModMessages.sendToServer(new BlinkAimStateC2SPacket(false));
                 if (ClientAbilityState.hasOutsiderMark && ClientAbilityState.blinkCooldownTicks <= 0) {
                     ModMessages.sendToServer(new BlinkC2SPacket());
                 }
             }
-        } else {
+        } else if (ClientAbilityState.isAimingBlink) {
             ClientAbilityState.isAimingBlink = false;
+            ModMessages.sendToServer(new BlinkAimStateC2SPacket(false));
         }
         wasBlinkKeyDown = blinkKeyDown;
+
+        // Обновляем тик состояний (зависание в воздухе + плавный рывок)
+        ClientAbilityState.tick(player);
 
         // 2. Тёмное зрение (V)
         while (ModKeyBindings.DARK_VISION_KEY.consumeClick()) {
@@ -199,7 +207,6 @@ public class ClientEvents {
         }
     }
 
-    // Колёсико мыши переключает 3 ступени зума (и сразу подстраивает чувствительность)
     @SubscribeEvent
     public static void onMouseScroll(InputEvent.MouseScrollingEvent event) {
         if (!OutsiderMarkRenderer.isUsingMaskZoom()) return;
@@ -222,7 +229,9 @@ public class ClientEvents {
 
     @SubscribeEvent
     public static void onPlayerLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        restoreMouseSensitivity(Minecraft.getInstance());
+        Minecraft mc = Minecraft.getInstance();
+        restoreMouseSensitivity(mc);
+        ClientAbilityState.clearNoGravity(mc.player);
         ClientAbilityState.reset();
         canDoubleJump = false;
         airTicks = 0;

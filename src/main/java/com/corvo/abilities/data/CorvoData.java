@@ -2,6 +2,7 @@ package com.corvo.abilities.data;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
 import com.corvo.abilities.item.ModItems;
+import com.corvo.abilities.network.BlinkC2SPacket;
 import com.corvo.abilities.network.ModMessages;
 import com.corvo.abilities.network.SyncBlinkShadowS2CPacket;
 import com.corvo.abilities.network.SyncInvisibilityS2CPacket;
@@ -53,6 +54,9 @@ public class CorvoData {
     private static final String DJUMP_FALL_AGE_KEY = "corvo_djump_fall_age";
     private static final String DJUMP_FALL_GRACE_KEY = "corvo_djump_fall_grace";
 
+    // До 3.75 секунды (75 тиков) комфортного зависания в воздухе при прицеливании Переносом
+    public static final int MAX_AIM_HOVER_TICKS = 75;
+
     public static class ServerBlinkDash {
         public final Vec3 startPos;
         public final Vec3 targetPos;
@@ -66,11 +70,33 @@ public class CorvoData {
         }
     }
 
+    private static class AimHoverState {
+        boolean aiming = false;
+        int hoverTicks = 0;
+        boolean appliedNoGravity = false;
+    }
+
     private static final Map<UUID, ServerBlinkDash> ACTIVE_DASHES = new HashMap<>();
+    private static final Map<UUID, AimHoverState> AIM_HOVER_STATES = new HashMap<>();
+
+    public static void setBlinkAiming(ServerPlayer player, boolean aiming) {
+        AimHoverState state = AIM_HOVER_STATES.computeIfAbsent(player.getUUID(), k -> new AimHoverState());
+        state.aiming = aiming;
+        if (!aiming && state.appliedNoGravity && !ACTIVE_DASHES.containsKey(player.getUUID())) {
+            player.setNoGravity(false);
+            state.appliedNoGravity = false;
+        }
+    }
 
     public static void startServerBlinkDash(ServerPlayer player, Vec3 startPos, Vec3 targetPos, int ticks) {
         ACTIVE_DASHES.put(player.getUUID(), new ServerBlinkDash(startPos, targetPos, ticks));
+        AimHoverState hover = AIM_HOVER_STATES.computeIfAbsent(player.getUUID(), k -> new AimHoverState());
+        hover.aiming = false;
+        hover.hoverTicks = 0; // Обновляем запас зависания после каждого телепорта
+        hover.appliedNoGravity = false;
+
         player.noPhysics = true;
+        player.setNoGravity(true);
         player.fallDistance = 0.0F;
         player.getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, true);
         player.getPersistentData().putInt(BLINK_FALL_GRACE_KEY, 0);
@@ -166,12 +192,13 @@ public class CorvoData {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
 
-        // 1. Плавный серверный теневой рывок Переноса (Blink)
+        // 1. Плавный серверный невидимый рывок Переноса (Blink)
         ServerBlinkDash dash = ACTIVE_DASHES.get(player.getUUID());
         if (dash != null) {
             dash.currentTick++;
             player.fallDistance = 0.0F;
             player.setDeltaMovement(Vec3.ZERO);
+            player.setNoGravity(true);
             ServerLevel level = player.serverLevel();
 
             if (dash.currentTick <= dash.totalTicks) {
@@ -181,15 +208,44 @@ public class CorvoData {
                 player.setPos(nextPos.x, nextPos.y, nextPos.z);
                 player.noPhysics = true;
 
-                level.sendParticles(ParticleTypes.SMOKE, nextPos.x, nextPos.y + 0.85, nextPos.z, 2, 0.14, 0.26, 0.14, 0.008);
+                // Небольшой след дыма + немного синих частичек
+                level.sendParticles(ParticleTypes.SMOKE, nextPos.x, nextPos.y + 0.85, nextPos.z, 2, 0.12, 0.24, 0.12, 0.008);
+                level.sendParticles(BlinkC2SPacket.BLUE_BLINK_PARTICLE, nextPos.x, nextPos.y + 0.85, nextPos.z, 2, 0.14, 0.26, 0.14, 0.01);
             } else {
                 ACTIVE_DASHES.remove(player.getUUID());
                 player.noPhysics = player.isSpectator();
+                player.setNoGravity(false);
                 player.fallDistance = 0.0F;
                 if (player.position().distanceToSqr(dash.targetPos) > 0.25D) {
                     player.teleportTo(dash.targetPos.x, dash.targetPos.y, dash.targetPos.z);
                 }
                 ModMessages.sendToTrackingAndSelf(new SyncBlinkShadowS2CPacket(player.getId(), 0), player);
+            }
+        } else {
+            // 1.5. Зависание в воздухе при прицеливании Переносом (удержание R в прыжке/полёте)
+            AimHoverState hover = AIM_HOVER_STATES.get(player.getUUID());
+            if (hover != null) {
+                boolean grounded = player.onGround() || player.isInWater() || player.onClimbable();
+                if (grounded) {
+                    hover.hoverTicks = 0;
+                    if (hover.appliedNoGravity) {
+                        player.setNoGravity(false);
+                        hover.appliedNoGravity = false;
+                    }
+                } else if (hover.aiming
+                        && !player.getAbilities().flying
+                        && !player.isPassenger()
+                        && !player.isFallFlying()
+                        && hover.hoverTicks < MAX_AIM_HOVER_TICKS) {
+                    hover.hoverTicks++;
+                    hover.appliedNoGravity = true;
+                    player.setNoGravity(true);
+                    player.setDeltaMovement(Vec3.ZERO);
+                    player.fallDistance = 0.0F;
+                } else if (hover.appliedNoGravity) {
+                    player.setNoGravity(false);
+                    hover.appliedNoGravity = false;
+                }
             }
         }
 
@@ -306,16 +362,21 @@ public class CorvoData {
         event.getEntity().getPersistentData().putInt(DJUMP_FALL_AGE_KEY, 0);
         event.getEntity().getPersistentData().putInt(DJUMP_FALL_GRACE_KEY, 0);
         ACTIVE_DASHES.remove(event.getEntity().getUUID());
+        AIM_HOVER_STATES.remove(event.getEntity().getUUID());
+        event.getEntity().setNoGravity(false);
     }
 
     @SubscribeEvent
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         ACTIVE_DASHES.remove(event.getEntity().getUUID());
+        AIM_HOVER_STATES.remove(event.getEntity().getUUID());
+        event.getEntity().setNoGravity(false);
     }
 
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
+            sp.setNoGravity(false);
             updateMorphFlight(sp, getMorphId(sp));
             syncAllForSelf(sp);
             sp.refreshDimensions();
@@ -325,6 +386,7 @@ public class CorvoData {
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
+            sp.setNoGravity(false);
             syncAllForSelf(sp);
             sp.refreshDimensions();
         }
@@ -334,6 +396,8 @@ public class CorvoData {
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
             ACTIVE_DASHES.remove(sp.getUUID());
+            AIM_HOVER_STATES.remove(sp.getUUID());
+            sp.setNoGravity(false);
             sp.getPersistentData().putBoolean(BLINK_FALL_IMMUNE_KEY, false);
             sp.getPersistentData().putBoolean(DJUMP_FALL_IMMUNE_KEY, false);
             updateMorphFlight(sp, getMorphId(sp));

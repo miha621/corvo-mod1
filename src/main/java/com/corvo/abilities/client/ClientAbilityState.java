@@ -13,6 +13,7 @@ import java.util.Map;
 public class ClientAbilityState {
     public static final int MAX_BLINK_ANIM_TICKS = 10;
     public static final int MAX_MARK_REVEAL_TICKS = 50;
+    public static final int MAX_AIM_HOVER_TICKS = CorvoData.MAX_AIM_HOVER_TICKS;
 
     // 3 ступени зума линзы маски Корво и множители чувствительности мыши
     public static final float[] MASK_ZOOM_FOVS = {0.52F, 0.28F, 0.13F};
@@ -35,7 +36,12 @@ public class ClientAbilityState {
     public static int blinkDashTotalTicks = 0;
     public static int blinkDashCurrentTick = 0;
 
-    // Теневое состояние игроков во время телепортации (entityId -> оставшиеся тики)
+    // Зависание в воздухе при прицеливании Переносом (удержание R)
+    public static int aimHoverTicks = 0;
+    public static boolean isAimHoveringNow = false;
+    private static boolean clientAppliedNoGravity = false;
+
+    // Невидимость игроков во время телепортации (entityId -> оставшиеся тики)
     private static final Map<Integer, Integer> BLINK_SHADOW_TICKS = new HashMap<>();
 
     public static int maskZoomStep = 1;
@@ -119,6 +125,7 @@ public class ClientAbilityState {
         blinkDashCurrentTick = 0;
         blinkMaxCooldownTicks = Math.max(1, cooldownTicks);
         blinkCooldownTicks = cooldownTicks;
+        aimHoverTicks = 0; // Обновляем запас зависания после каждого телепорта
 
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
@@ -146,7 +153,7 @@ public class ClientAbilityState {
             aimProgress = Math.max(0.0F, aimProgress - 0.25F);
         }
 
-        // Отсчёт теневого состояния всех игроков во время телепорта
+        // Отсчёт невидимости игроков во время телепорта
         if (!BLINK_SHADOW_TICKS.isEmpty()) {
             Iterator<Map.Entry<Integer, Integer>> it = BLINK_SHADOW_TICKS.entrySet().iterator();
             while (it.hasNext()) {
@@ -160,12 +167,18 @@ public class ClientAbilityState {
             }
         }
 
-        // Плавный пролёт игрока и камеры к точке Переноса
-        if (localPlayer != null && isBlinkDashing()) {
+        isAimHoveringNow = false;
+
+        if (localPlayer == null) return;
+
+        // 1. Плавный пролёт игрока и камеры к точке Переноса (без гравитации)
+        if (isBlinkDashing()) {
             blinkDashCurrentTick++;
             float linearT = (float) blinkDashCurrentTick / (float) blinkDashTotalTicks;
             float easedT = 1.0F - (1.0F - linearT) * (1.0F - linearT);
             Vec3 nextPos = blinkDashStart.lerp(blinkDashTarget, easedT);
+            localPlayer.setNoGravity(true);
+            clientAppliedNoGravity = true;
             localPlayer.setPos(nextPos.x, nextPos.y, nextPos.z);
             localPlayer.setDeltaMovement(Vec3.ZERO);
             localPlayer.fallDistance = 0.0F;
@@ -174,8 +187,43 @@ public class ClientAbilityState {
                 blinkDashStart = null;
                 blinkDashTarget = null;
                 BLINK_SHADOW_TICKS.remove(localPlayer.getId());
+                localPlayer.setNoGravity(false);
+                clientAppliedNoGravity = false;
             }
+            return;
         }
+
+        // 2. Зависание в воздухе при прицеливании Переносом (R в воздухе)
+        boolean grounded = localPlayer.onGround() || localPlayer.isInWater() || localPlayer.onClimbable();
+        if (grounded) {
+            aimHoverTicks = 0;
+            if (clientAppliedNoGravity) {
+                localPlayer.setNoGravity(false);
+                clientAppliedNoGravity = false;
+            }
+        } else if (isAimingBlink
+                && !localPlayer.getAbilities().flying
+                && !localPlayer.isPassenger()
+                && !localPlayer.isFallFlying()
+                && aimHoverTicks < MAX_AIM_HOVER_TICKS) {
+            aimHoverTicks++;
+            isAimHoveringNow = true;
+            clientAppliedNoGravity = true;
+            localPlayer.setNoGravity(true);
+            localPlayer.setDeltaMovement(Vec3.ZERO);
+            localPlayer.fallDistance = 0.0F;
+        } else if (clientAppliedNoGravity) {
+            localPlayer.setNoGravity(false);
+            clientAppliedNoGravity = false;
+        }
+    }
+
+    public static void clearNoGravity(Player localPlayer) {
+        if (localPlayer != null && clientAppliedNoGravity) {
+            localPlayer.setNoGravity(false);
+        }
+        clientAppliedNoGravity = false;
+        isAimHoveringNow = false;
     }
 
     public static void reset() {
@@ -190,6 +238,9 @@ public class ClientAbilityState {
         blinkDashTarget = null;
         blinkDashCurrentTick = 0;
         blinkDashTotalTicks = 0;
+        aimHoverTicks = 0;
+        isAimHoveringNow = false;
+        clientAppliedNoGravity = false;
         maskZoomStep = 1;
         BLINK_SHADOW_TICKS.clear();
         MorphAndInvisibilityRenderer.clearAllCache();

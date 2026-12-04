@@ -36,6 +36,7 @@ public class OutsiderMarkLayer extends RenderLayer<AbstractClientPlayer, PlayerM
         if (!CorvoData.hasMark(player)) return;
         if (player.isInvisible() || CorvoData.isInvisible(player)) return;
         if (ClientAbilityState.isBlinkShadow(player.getId())) return;
+        if (!player.getMainHandItem().isEmpty()) return;
 
         String morphId = CorvoData.getMorphId(player);
         if (morphId != null && !morphId.isEmpty()) return;

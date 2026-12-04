@@ -2,6 +2,7 @@ package com.corvo.abilities.client;
 
 import com.corvo.abilities.CorvoAbilitiesMod;
 import com.corvo.abilities.data.CorvoData;
+import com.corvo.abilities.network.BlinkC2SPacket;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -51,12 +52,17 @@ public class MorphAndInvisibilityRenderer {
         if (mc.level == null) return;
 
         for (Player player : mc.level.players()) {
-            // Лёгкая скрытная теневая дымка вокруг игрока в момент телепортации
+            // Небольшой след дыма + немного синих частичек в момент телепортации
             if (ClientAbilityState.isBlinkShadow(player.getId())) {
-                double ox = (mc.level.random.nextDouble() - 0.5) * 0.45;
+                double ox = (mc.level.random.nextDouble() - 0.5) * 0.42;
                 double oy = 0.25 + mc.level.random.nextDouble() * 1.15;
-                double oz = (mc.level.random.nextDouble() - 0.5) * 0.45;
+                double oz = (mc.level.random.nextDouble() - 0.5) * 0.42;
                 mc.level.addParticle(ParticleTypes.SMOKE, player.getX() + ox, player.getY() + oy, player.getZ() + oz, 0.0, 0.008, 0.0);
+
+                double bx = (mc.level.random.nextDouble() - 0.5) * 0.46;
+                double by = 0.25 + mc.level.random.nextDouble() * 1.15;
+                double bz = (mc.level.random.nextDouble() - 0.5) * 0.46;
+                mc.level.addParticle(BlinkC2SPacket.BLUE_BLINK_PARTICLE, player.getX() + bx, player.getY() + by, player.getZ() + bz, 0.0, 0.01, 0.0);
             }
 
             String morphId = CorvoData.getMorphId(player);
@@ -80,16 +86,13 @@ public class MorphAndInvisibilityRenderer {
         Player player = event.getEntity();
         Minecraft mc = Minecraft.getInstance();
 
-        // 0. В момент телепортации персонаж превращается в чёрную дымчатую тень (после телепорта — снова нормальный)
+        // 0. В момент телепортации персонаж становится полностью невидимым (после телепорта — снова нормальный)
         if (ClientAbilityState.isBlinkShadow(player.getId())) {
             event.setCanceled(true);
-            if (player instanceof AbstractClientPlayer acp) {
-                renderTintedSilhouette(event, acp, 0.03F, 0.04F, 0.07F, 0.62F, 1.06F);
-            }
             return;
         }
 
-        // 1. Невидимость: для других игроков полностью невидим, для себя от 3-го лица — призрачный силуэт
+        // 1. Невидимость (C): для других игроков полностью невидим, для себя от 3-го лица — призрачный силуэт
         if (CorvoData.isInvisible(player)) {
             event.setCanceled(true);
             if (player == mc.player && player instanceof AbstractClientPlayer acp) {

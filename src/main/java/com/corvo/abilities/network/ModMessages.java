@@ -19,7 +19,7 @@ public class ModMessages {
     public static void register() {
         SimpleChannel net = NetworkRegistry.ChannelBuilder
                 .named(new ResourceLocation(CorvoAbilitiesMod.MOD_ID, "messages"))
-                .networkProtocolVersion(() -> "3.2")
+                .networkProtocolVersion(() -> "3.3")
                 .clientAcceptedVersions(s -> true)
                 .serverAcceptedVersions(s -> true)
                 .simpleChannel();
@@ -30,6 +30,12 @@ public class ModMessages {
                 .decoder(BlinkC2SPacket::new)
                 .encoder(BlinkC2SPacket::toBytes)
                 .consumerMainThread(BlinkC2SPacket::handle)
+                .add();
+
+        net.messageBuilder(BlinkAimStateC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)
+                .decoder(BlinkAimStateC2SPacket::new)
+                .encoder(BlinkAimStateC2SPacket::toBytes)
+                .consumerMainThread(BlinkAimStateC2SPacket::handle)
                 .add();
 
         net.messageBuilder(DoubleJumpC2SPacket.class, id(), NetworkDirection.PLAY_TO_SERVER)

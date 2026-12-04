@@ -45,6 +45,12 @@ public class OutsiderMarkRenderer {
         AbstractClientPlayer player = mc.player;
         if (player == null) return;
 
+        // В момент телепортации персонаж полностью невидим (скрываем и руки от первого лица)
+        if (ClientAbilityState.isLocalBlinkShadow()) {
+            event.setCanceled(true);
+            return;
+        }
+
         // В облике животного скрываем пустую человеческую руку от первого лица
         if (ClientAbilityState.isLocalPlayerMorphed() && event.getItemStack().isEmpty()) {
             event.setCanceled(true);
@@ -69,17 +75,17 @@ public class OutsiderMarkRenderer {
 
         float aim = ClientAbilityState.aimProgress;
 
+        // Если в правой руке есть предмет — Метку Чужого НЕ рисуем (чтобы не мешала), оставляем только анимацию
         if (!event.getItemStack().isEmpty()) {
             applyAbilityHandAnimation(poseStack, aim, blinkProgress, revealProgress);
-            renderFloatingMarkNearHeldItem(poseStack, player.tickCount + pt, aim, blinkProgress, revealProgress);
             return;
         }
 
-        boolean inBlinkShadow = ClientAbilityState.isLocalBlinkShadow();
-        if (player.isInvisible() && !ClientAbilityState.isLocalPlayerInvisible() && !inBlinkShadow) {
+        if (player.isInvisible() && !ClientAbilityState.isLocalPlayerInvisible()) {
             return;
         }
 
+        // Пустая правая рука с Меткой Чужого на втором слое скина
         event.setCanceled(true);
         poseStack.pushPose();
 
@@ -105,7 +111,7 @@ public class OutsiderMarkRenderer {
         poseStack.mulPose(Axis.YP.rotationDegrees(-135.0F));
         poseStack.translate(5.6F, 0.0F, 0.0F);
 
-        if (!ClientAbilityState.isLocalPlayerInvisible() && !inBlinkShadow) {
+        if (!ClientAbilityState.isLocalPlayerInvisible()) {
             PlayerRenderer playerRenderer = (PlayerRenderer) mc.getEntityRenderDispatcher().getRenderer(player);
             MultiBufferSource bufferSource = event.getMultiBufferSource();
             playerRenderer.renderRightHand(poseStack, bufferSource, event.getPackedLight(), player);
@@ -189,49 +195,6 @@ public class OutsiderMarkRenderer {
         RenderSystem.disableBlend();
     }
 
-    private static void renderFloatingMarkNearHeldItem(PoseStack poseStack, float time,
-                                                       float aim, float blink, float reveal) {
-        float energy = Math.max(aim * 0.95F, blink);
-        float pulse = 0.65F + 0.18F * Mth.sin(time * 0.14F) + 0.30F * Math.max(energy, reveal);
-        pulse = Mth.clamp(pulse, 0.45F, 1.0F);
-
-        float r = Mth.lerp(energy, 1.00F, 0.30F);
-        float g = Mth.lerp(energy, 0.86F, 0.95F);
-        float b = Mth.lerp(energy, 0.50F, 1.00F);
-        float alpha = (0.58F + 0.40F * Math.max(energy, reveal)) * pulse;
-
-        poseStack.pushPose();
-        poseStack.translate(0.46F, -0.36F, -0.62F);
-        poseStack.mulPose(Axis.YP.rotationDegrees(-24.0F));
-        poseStack.mulPose(Axis.XP.rotationDegrees(-10.0F));
-
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        RenderSystem.setShaderTexture(0, OutsiderMarkTexture.getLocation());
-
-        Tesselator tesselator = Tesselator.getInstance();
-        BufferBuilder buf = tesselator.getBuilder();
-        Matrix4f m = poseStack.last().pose();
-
-        float s = 0.095F + 0.02F * energy;
-        buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        buf.vertex(m, -s, -s, 0.0F).uv(0.0F, 1.0F).color(r, g, b, alpha).endVertex();
-        buf.vertex(m,  s, -s, 0.0F).uv(1.0F, 1.0F).color(r, g, b, alpha).endVertex();
-        buf.vertex(m,  s,  s, 0.0F).uv(1.0F, 0.0F).color(r, g, b, alpha).endVertex();
-        buf.vertex(m, -s,  s, 0.0F).uv(0.0F, 0.0F).color(r, g, b, alpha).endVertex();
-        tesselator.end();
-
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
-        poseStack.popPose();
-    }
-
     public static boolean isUsingMaskZoom() {
         Minecraft mc = Minecraft.getInstance();
         return mc.player != null
@@ -288,12 +251,12 @@ public class OutsiderMarkRenderer {
             graphics.fill(width - edge, edge, width, height - edge, shadow);
         }
 
-        // 3. Круглый объектив маски Корво + 3 ступени зума + точный дальномер до цели (игроки/мобы/блоки)
+        // 3. Круглый объектив маски Корво + 3 ступени зума + дальномер
         if (isUsingMaskZoom()) {
             renderMaskLensHud(mc, graphics, width, height, event.getPartialTick());
         }
 
-        // 4. Подсказка дистанции и режима при прицеливании Переносом (R)
+        // 4. Подсказка дистанции, режима и полоска зависания в воздухе при прицеливании Переносом (R)
         if (ClientAbilityState.hasOutsiderMark && ClientAbilityState.isAimingBlink && mc.level != null) {
             BlinkHelper.BlinkTarget target = BlinkHelper.findTarget(mc.level, mc.player);
             double blinkDist = mc.player.position().distanceTo(target.position());
@@ -311,8 +274,20 @@ public class OutsiderMarkRenderer {
                 info = String.format("§bПеренос: §f%.1f м", blinkDist);
             }
             graphics.drawCenteredString(mc.font, info, cx, ty, 0xFFFFFF);
+
+            if (ClientAbilityState.isAimHoveringNow) {
+                int barW = 50;
+                int barH = 3;
+                int bx = cx - barW / 2;
+                int by = ty + 12;
+                float leftFrac = Mth.clamp(
+                        1.0F - (float) ClientAbilityState.aimHoverTicks / (float) ClientAbilityState.MAX_AIM_HOVER_TICKS,
+                        0.0F, 1.0F
+                );
+                graphics.fill(bx - 1, by - 1, bx + barW + 1, by + barH + 1, 0xAA081018);
+                graphics.fill(bx, by, bx + (int) (barW * leftFrac), by + barH, 0xEE58D8FF);
+            }
         } else if (ClientAbilityState.hasOutsiderMark && ClientAbilityState.blinkCooldownTicks > 0) {
-            // Индикатор перезарядки Переноса под прицелом
             int cx = width / 2;
             int barW = 54;
             int barH = 4;
@@ -330,20 +305,20 @@ public class OutsiderMarkRenderer {
             graphics.drawCenteredString(mc.font, cdText, cx, by + 7, 0xFFFFFF);
         }
 
-        // 5. Тёмно-теневая пелена в момент телепортации (Blink) или вспышка получения Метки
+        // 5. Лёгкая сине-теневая вспышка в момент невидимой телепортации (Blink) или получения Метки
         if (ClientAbilityState.isLocalBlinkShadow()) {
-            int edgeX = width / 10;
-            int edgeY = height / 10;
-            int veil = 0xA805070C;
-            graphics.fill(0, 0, width, height, 0x5804060A);
+            int edgeX = width / 12;
+            int edgeY = height / 12;
+            int veil = 0x7A061828;
+            graphics.fill(0, 0, width, height, 0x3805121E);
             graphics.fill(0, 0, width, edgeY, veil);
             graphics.fill(0, height - edgeY, width, height, veil);
             graphics.fill(0, edgeY, edgeX, height - edgeY, veil);
             graphics.fill(width - edgeX, edgeY, width, height - edgeY, veil);
         } else if (ClientAbilityState.blinkAnimTicks > 0) {
             float t = (float) ClientAbilityState.blinkAnimTicks / ClientAbilityState.MAX_BLINK_ANIM_TICKS;
-            int alpha = (int) (Mth.sin(t * (float) Math.PI) * 80.0F);
-            int color = (alpha << 24) | 0x06101A;
+            int alpha = (int) (Mth.sin(t * (float) Math.PI) * 65.0F);
+            int color = (alpha << 24) | 0x0A2A48;
             graphics.fill(0, 0, width, height, color);
         } else if (ClientAbilityState.markRevealTicks > 30) {
             float t = (ClientAbilityState.markRevealTicks - 30) / 20.0F;
@@ -362,9 +337,7 @@ public class OutsiderMarkRenderer {
 
         Vec3 eyePos = mc.player.getEyePosition(pt);
         Vec3 lookVec = mc.player.getViewVector(pt);
-        Vec3 maxEnd = eyePos.add(lookVec.scale(maxRange));
 
-        // 1. Сначала измеряем дистанцию до ближайшего блока
         HitResult blockHit = mc.player.pick(maxRange, pt, false);
         double bestDist = maxRange;
         boolean hasBlock = blockHit.getType() != HitResult.Type.MISS;
@@ -372,7 +345,6 @@ public class OutsiderMarkRenderer {
             bestDist = eyePos.distanceTo(blockHit.getLocation());
         }
 
-        // 2. Затем проверяем попадание луча в живые цели (игроки/мобы) ближе блока
         Vec3 entitySearchEnd = eyePos.add(lookVec.scale(bestDist));
         AABB searchBox = mc.player.getBoundingBox().expandTowards(lookVec.scale(bestDist)).inflate(1.5D);
         List<Entity> candidates = mc.level.getEntities(mc.player, searchBox,
@@ -435,10 +407,8 @@ public class OutsiderMarkRenderer {
             graphics.fill(cx + off, cy - 2, cx + off + 1, cy + 3, brass);
         }
 
-        // Расчёт точного расстояния до цели (игрок / моб / блок, до 200 блоков)
         RangefinderResult rf = measureTargetDistance(mc, pt, 200.0D);
 
-        // Компактное отображение дистанции прямо справа от перекрестия (мгновенно читается)
         if (rf.distance() >= 0.0) {
             String quickDist = (rf.isEntity() ? "§c" : "§e") + String.format("%.1f м", rf.distance());
             graphics.drawString(mc.font, quickDist, cx + 32, cy - 4, 0xFFFFFF);
@@ -446,7 +416,6 @@ public class OutsiderMarkRenderer {
             graphics.drawString(mc.font, "§7>200 м", cx + 32, cy - 4, 0xFFFFFF);
         }
 
-        // Нижняя панель данных окуляра: кратность + название цели и дистанция + зона Переноса
         int step = Mth.clamp(ClientAbilityState.maskZoomStep, 0, ClientAbilityState.MASK_ZOOM_LABELS.length - 1);
         String zoomLabel = "§6ОКУЛЯР " + ClientAbilityState.MASK_ZOOM_LABELS[step] + " §7(Колёсико)";
         graphics.drawCenteredString(mc.font, zoomLabel, cx, top + lensSize - 48, 0xFFFFFF);
