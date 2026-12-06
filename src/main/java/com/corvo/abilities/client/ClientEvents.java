@@ -147,7 +147,7 @@ public class ClientEvents {
         if (mc.screen == null) {
             if (blinkKeyDown && !wasBlinkKeyDown) {
                 if (!ClientAbilityState.hasOutsiderMark) {
-                    player.displayClientMessage(Component.literal("§7У вас нет Метки Чужого. Введите /GR74_ghost"), true);
+                    // Скрытый режим: без Метки ничего не показываем
                 } else if (ClientAbilityState.blinkCooldownTicks > 0) {
                     double sec = ClientAbilityState.blinkCooldownTicks / 20.0;
                     player.displayClientMessage(Component.literal(String.format("§7Перенос перезаряжается: %.1f сек.", sec)), true);
@@ -175,7 +175,6 @@ public class ClientEvents {
         // 2. Тёмное зрение (V)
         while (ModKeyBindings.DARK_VISION_KEY.consumeClick()) {
             if (!ClientAbilityState.hasOutsiderMark) {
-                player.displayClientMessage(Component.literal("§7У вас нет Метки Чужого. Введите /GR74_ghost"), true);
                 continue;
             }
             ClientAbilityState.darkVisionActive = !ClientAbilityState.darkVisionActive;
@@ -189,7 +188,6 @@ public class ClientEvents {
         // 3. Невидимость (C)
         while (ModKeyBindings.INVISIBILITY_KEY.consumeClick()) {
             if (!ClientAbilityState.hasOutsiderMark) {
-                player.displayClientMessage(Component.literal("§7У вас нет Метки Чужого. Введите /GR74_ghost"), true);
                 continue;
             }
             ModMessages.sendToServer(new ToggleInvisibilityC2SPacket());
@@ -198,7 +196,6 @@ public class ClientEvents {
         // 4. Меню превращения в мирных животных (M)
         while (ModKeyBindings.MORPH_MENU_KEY.consumeClick()) {
             if (!ClientAbilityState.hasOutsiderMark) {
-                player.displayClientMessage(Component.literal("§7У вас нет Метки Чужого. Введите /GR74_ghost"), true);
                 continue;
             }
             if (mc.screen == null) {
